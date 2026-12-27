@@ -23,6 +23,8 @@ Human-readable cron expression converter with bidirectional support and timezone
 
 ## Installation
 
+All packages target .NET 10 and .NET 11.
+
 ```bash
 # Core library (Unix cron support)
 dotnet add package HumanCron

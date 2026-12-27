@@ -26,7 +26,7 @@ Users don't want to learn domain models - they want: **"give me a string, get ba
 ### Key Design Decisions
 
 1. **Production-tested** - Battle-tested in production before public release
-2. **.NET 10** - Targets latest .NET for modern C# features and performance
+2. **.NET 10 and .NET 11** - Multi-targets `net10.0` and `net11.0` for modern C# features and performance
 3. **Unix cron as default** - Core library targets 5-part Unix cron (minute hour day month dayOfWeek), the most widely used format
 4. **Quartz as extension** - Quartz.NET support in separate namespace/package, not core dependency
 5. **String-to-string API** - No exposed intermediate types, simple conversions
