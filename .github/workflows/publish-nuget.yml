@@ -7,6 +7,9 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Required for NuGet Trusted Publishing (OIDC)
 
     steps:
     - name: Checkout code
@@ -57,7 +60,14 @@ jobs:
     - name: Pack HumanCron.Hangfire
       run: dotnet pack src/HumanCron.Hangfire/HumanCron.Hangfire.csproj --no-build --configuration Release --output ./nupkgs
 
+    # Exchanges the GitHub OIDC token for a NuGet API key valid for 1 hour, so keep this right before the push
+    - name: Log in to NuGet
+      id: nuget-login
+      uses: NuGet/login@v1
+      with:
+        user: musicislife08
+
     - name: Push to NuGet.org
       env:
-        NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
       run: dotnet nuget push ./nupkgs/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
