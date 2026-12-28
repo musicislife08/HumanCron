@@ -19,7 +19,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="NUnit3TestAdapter" />
-    <PackageReference Include="Quartz" />
+    <!-- Run against the latest 4.x while HumanCron.Quartz builds against its published minimum -->
+    <PackageReference Include="Quartz" VersionOverride="4.10.1" />
   </ItemGroup>
 
   <ItemGroup>
