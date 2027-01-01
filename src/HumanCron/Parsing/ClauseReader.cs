@@ -53,16 +53,16 @@ internal static class ClauseReader
         Accept(spec with
         {
             DayOfWeekList = match.Groups["days"].Value
-                .Split(',', StringSplitOptions.TrimEntries)
-                .Select(day => CalendarNames.Weekdays[day])
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(day => CalendarNames.ReadWeekday(day))
                 .ToList()
         });
 
     public static ParseResult<ScheduleSpec> WeekdayRange(Match match, ScheduleSpec spec) =>
         Accept(spec with
         {
-            DayOfWeekStart = CalendarNames.Weekdays[match.Groups["from"].Value],
-            DayOfWeekEnd = CalendarNames.Weekdays[match.Groups["to"].Value]
+            DayOfWeekStart = CalendarNames.ReadWeekday(match.Groups["from"].Value),
+            DayOfWeekEnd = CalendarNames.ReadWeekday(match.Groups["to"].Value)
         });
 
     public static ParseResult<ScheduleSpec> Weekday(Match match, ScheduleSpec spec) =>
@@ -70,7 +70,7 @@ internal static class ClauseReader
         {
             "weekday" or "weekdays" => spec with { DayPattern = DayPattern.Weekdays },
             "weekend" or "weekends" => spec with { DayPattern = DayPattern.Weekends },
-            var day => spec with { DayOfWeek = CalendarNames.Weekdays[day] }
+            var day => spec with { DayOfWeek = CalendarNames.ReadWeekday(day) }
         });
 
     public static ParseResult<ScheduleSpec> BetweenWeekdays(Match match, ScheduleSpec spec)
@@ -78,11 +78,11 @@ internal static class ClauseReader
         var from = match.Groups["from"].Value;
         var to = match.Groups["to"].Value;
 
-        return CalendarNames.Weekdays[from] switch
+        return CalendarNames.ReadWeekday(from) switch
         {
-            DayOfWeek.Monday when CalendarNames.Weekdays[to] == DayOfWeek.Friday =>
+            DayOfWeek.Monday when CalendarNames.ReadWeekday(to) == DayOfWeek.Friday =>
                 Accept(spec with { DayPattern = DayPattern.Weekdays }),
-            DayOfWeek.Saturday when CalendarNames.Weekdays[to] == DayOfWeek.Sunday =>
+            DayOfWeek.Saturday when CalendarNames.ReadWeekday(to) == DayOfWeek.Sunday =>
                 Accept(spec with { DayPattern = DayPattern.Weekends }),
             _ => Refuse(
                 "Day ranges other than 'between monday and friday' (weekdays) or 'between saturday and sunday' (weekends) " +
@@ -117,7 +117,7 @@ internal static class ClauseReader
     {
         var minutes = ReadList(match.Groups["list"].Value, 0, 59, "Minutes");
         return minutes is ParseResult<IReadOnlyList<int>>.Success(var values)
-            ? Accept(spec with { MinuteList = values })
+            ? Accept(spec with { MinuteList = Sort(values) })
             : PassOn(minutes);
     }
 
@@ -139,7 +139,7 @@ internal static class ClauseReader
     {
         var hours = ReadList(match.Groups["list"].Value, 0, 23, "Hours");
         return hours is ParseResult<IReadOnlyList<int>>.Success(var values)
-            ? Accept(spec with { HourList = values })
+            ? Accept(spec with { HourList = Sort(values) })
             : PassOn(hours);
     }
 
@@ -185,15 +185,9 @@ internal static class ClauseReader
     {
         var list = match.Groups["list"].Value.Replace(" and ", ",");
         var result = ReadList(list, 1, 31, "Days of the month");
-        if (result is not ParseResult<IReadOnlyList<int>>.Success(var days))
-        {
-            return PassOn(result);
-        }
-
-        var first = ReadDay(list.Split(',', '-')[0]);
-        return first is ParseResult<int>.Success(var day)
-            ? Accept(spec with { DayList = days, DayOfMonth = day })
-            : PassOn(first);
+        return result is ParseResult<IReadOnlyList<int>>.Success(var days)
+            ? Accept(spec with { DayList = Sort(days), DayOfMonth = days[0] })
+            : PassOn(result);
     }
 
     public static ParseResult<ScheduleSpec> LastWeekday(Match match, ScheduleSpec spec) =>
@@ -220,7 +214,7 @@ internal static class ClauseReader
     }
 
     public static ParseResult<ScheduleSpec> LastDayOfWeek(Match match, ScheduleSpec spec) =>
-        Accept(spec with { IsLastDayOfWeek = true, DayOfWeek = CalendarNames.Weekdays[match.Groups["day"].Value] });
+        Accept(spec with { IsLastDayOfWeek = true, DayOfWeek = CalendarNames.ReadWeekday(match.Groups["day"].Value) });
 
     public static ParseResult<ScheduleSpec> NthDayOfWeek(Match match, ScheduleSpec spec)
     {
@@ -230,7 +224,7 @@ internal static class ClauseReader
             return Refuse($"A month has a 1st to 5th {match.Groups["day"].Value}, got: {MessageText.Shorten(nthText)}");
         }
 
-        return Accept(spec with { NthOccurrence = nth, DayOfWeek = CalendarNames.Weekdays[match.Groups["day"].Value] });
+        return Accept(spec with { NthOccurrence = nth, DayOfWeek = CalendarNames.ReadWeekday(match.Groups["day"].Value) });
     }
 
     public static ParseResult<ScheduleSpec> NearestWeekday(Match match, ScheduleSpec spec) =>
@@ -248,7 +242,7 @@ internal static class ClauseReader
         }
 
         SortedSet<int> months = [];
-        foreach (var part in list.Split(',', StringSplitOptions.TrimEntries))
+        foreach (var part in list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var ends = part.Split('-', StringSplitOptions.TrimEntries);
             var start = CalendarNames.Months[ends[0]];
@@ -284,11 +278,11 @@ internal static class ClauseReader
             : Refuse($"Invalid year: {match.Groups["year"].Value}");
 
     /// <summary>
-    /// Read "0,15,30" or "1st-4th,8th" into sorted, distinct values
+    /// Read "0,15,30" or "1st-4th,8th" into values, in the order they were written
     /// </summary>
     private static ParseResult<IReadOnlyList<int>> ReadList(string list, int min, int max, string name)
     {
-        SortedSet<int> values = [];
+        List<int> values = [];
         foreach (var part in list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var ends = part.Split('-').Select(WithoutSuffix).ToList();
@@ -305,11 +299,13 @@ internal static class ClauseReader
                     $"Invalid range: {part}. Write the lower number first", ParseErrorReason.NotUnderstood);
             }
 
-            values.UnionWith(Enumerable.Range(start, end - start + 1));
+            values.AddRange(Enumerable.Range(start, end - start + 1));
         }
 
-        return new ParseResult<IReadOnlyList<int>>.Success(values.ToList());
+        return new ParseResult<IReadOnlyList<int>>.Success(values);
     }
+
+    private static IReadOnlyList<int> Sort(IReadOnlyList<int> values) => values.Distinct().Order().ToList();
 
     private static ParseResult<int> ReadDay(string text) => ReadValue(WithoutSuffix(text), 1, 31, "Day of month");
 
@@ -337,7 +333,7 @@ internal static class ClauseReader
                 $"Invalid hour for 12-hour format: {MessageText.Shorten(text)} (must be 1-12)", ParseErrorReason.NotUnderstood);
     }
 
-    private static string WithoutSuffix(string text) => text.TrimEnd('s', 't', 'n', 'd', 'r', 'h');
+    private static string WithoutSuffix(string text) => text.TrimEnd('s', 't', 'n', 'd', 'r', 'h', ' ');
 
     private static bool TryReadNumber(string text, out int value) =>
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);

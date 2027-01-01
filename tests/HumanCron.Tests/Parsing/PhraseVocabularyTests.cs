@@ -56,6 +56,35 @@ public class PhraseVocabularyTests
     public void ClausesMayComeInAnyOrder(string phrase, string sameAs) =>
         Assert.That(PhraseParsing.Accept(phrase).ToString(), Is.EqualTo(PhraseParsing.Accept(sameAs).ToString()));
 
+    // Commas and spaces around a clause carry no meaning
+    [TestCase("every day,at 9am", "every day at 9am")]
+    [TestCase("every day , at 9am", "every day at 9am")]
+    [TestCase("every day ,at 9am", "every day at 9am")]
+    [TestCase("every day at 9am,on monday", "every day at 9am on monday")]
+    [TestCase("every monday,wednesday,at 9am,in january", "every monday,wednesday at 9am in january")]
+    [TestCase("every hour at minutes 0,30,on monday", "every hour at minutes 0,30 on monday")]
+    [TestCase("every month,last friday", "every month on last friday")]
+    [TestCase("every month,3rd friday", "every month on 3rd friday")]
+    [TestCase("every day at 9am,", "every day at 9am")]
+    [TestCase("every day,, at 9am", "every day at 9am")]
+    // Plural weekdays
+    [TestCase("every day on mondays at 9am", "every day on monday at 9am")]
+    [TestCase("every mondays at 9am", "every monday at 9am")]
+    [TestCase("every mondays,fridays", "every monday,friday")]
+    [TestCase("every tuesdays-thursdays", "every tuesday-thursday")]
+    [TestCase("every day between mondays and fridays", "every day between monday and friday")]
+    [TestCase("every month on last fridays", "every month on last friday")]
+    [TestCase("every month on 3rd fridays", "every month on 3rd friday")]
+    [TestCase("every month on last weekdays", "every month on last weekday")]
+    [TestCase("every tues", "every tuesday")]
+    // Other small variations
+    [TestCase("on january 1 st", "on january 1st")]
+    [TestCase("every month on the 1 st , 15 th", "every month on the 1st, 15th")]
+    [TestCase("every month on 3 rd friday", "every month on 3rd friday")]
+    [TestCase("every month on last days", "every month on last day")]
+    [TestCase("on the 15th of every months", "on the 15th")]
+    [TestCase("every 2 hours between 9am and 5pm of each days", "every 2 hours between 9am and 5pm of each day")]
+    [TestCase("every thurs at 9am", "every thursday at 9am")]
     [TestCase("every month last friday", "every month on last friday")]
     [TestCase("every month on the last friday of the month", "every month on last friday")]
     [TestCase("every month on last day of month", "every month on last day")]
@@ -133,6 +162,14 @@ public class PhraseVocabularyTests
     [TestCase("every 30 minutes between 9 and 17 of each day", true)]
     [TestCase("every hour between 9am and 5pm at minutes 0,30", true)]
     [TestCase("every 30 minutes between hours 9 and 17", false)]
+    [TestCase("every hour between 9am and 5pm at minutes 0", false)]
+    [TestCase("every hour between 9am and 5pm at minutes 15", true)]
+    [TestCase("every hour between 9am and 5pm between minutes 0 and 10", true)]
+    [TestCase("every hour between 9am and 5pm between minutes 0 and 0", false)]
+    [TestCase("every 40 minutes between 0 and 30 of each hour between 9am and 5pm", false)]
+    [TestCase("every 60 minutes between 9am and 5pm", false)]
+    [TestCase("every 30 seconds between 9am and 5pm", true)]
+    [TestCase("every 30 seconds between 9am and 5pm at minutes 0", true)]
     [TestCase("every 2 hours between 9am and 5pm", false)]
     public void ClockWindow_EndsOnTheHour(string phrase, bool endsOnTheHour) =>
         Assert.That(PhraseParsing.Accept(phrase).EndsOnTheHour, Is.EqualTo(endsOnTheHour));

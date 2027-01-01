@@ -257,10 +257,11 @@ internal sealed record ScheduleSpec
     public int? HourStep { get; init; }
 
     /// <summary>
-    /// True when the hour range was written as clock times and the schedule runs inside the hour, so
-    /// nothing may run after HourEnd:00.
+    /// True when the hour range was written as clock times and the schedule would otherwise also run later
+    /// in the last hour. Nothing may run after HourEnd:00.
     /// "every 30 minutes between 9am and 5pm" → true, the last run is 5:00pm
     /// "every 30 minutes between hours 9 and 17" → false, hour 17 includes 5:30pm
+    /// "every hour between 9am and 5pm" → false, nothing would run after 5:00pm anyway
     /// </summary>
     public bool EndsOnTheHour { get; init; }
 

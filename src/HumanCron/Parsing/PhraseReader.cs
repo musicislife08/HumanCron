@@ -94,20 +94,23 @@ internal static class PhraseReader
             spec = updated;
             used |= clause.Parts;
             clauses.Add(clause);
-            position = AfterSeparator(text, start + found.Match.Length);
+            position = AfterSeparators(text, start + found.Match.Length);
         }
 
         return new ParseResult<ClausePhrase>.Success(new ClausePhrase(spec, clauses));
     }
 
-    private static int AfterSeparator(string text, int position)
+    /// <summary>
+    /// Commas and spaces around a clause carry no meaning
+    /// </summary>
+    private static int AfterSeparators(string text, int position)
     {
-        if (position < text.Length && text[position] == ',')
+        while (position < text.Length && text[position] is ' ' or ',')
         {
             position++;
         }
 
-        return position < text.Length ? position + 1 : position;
+        return position;
     }
 
     private static string Describe(ScheduleParts parts) => parts switch

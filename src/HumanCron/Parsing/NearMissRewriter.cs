@@ -42,10 +42,6 @@ internal static partial class NearMissRewriter
     private static readonly IReadOnlyDictionary<string, string> FullNames = new Dictionary<string, string>
     {
         ["everyday"] = "every day",
-        ["tues"] = "tuesday",
-        ["weds"] = "wednesday",
-        ["thur"] = "thursday",
-        ["thurs"] = "thursday",
         ["sept"] = "september"
     };
 
@@ -80,7 +76,7 @@ internal static partial class NearMissRewriter
         return minutes[0] == 0 ? $"at hours {hours}" : $"at hours {hours} at minutes {minutes[0]}";
     }
 
-    [GeneratedRegex(@"\b(?:everyday|tues|weds|thurs?|sept)\b")]
+    [GeneratedRegex(@"\b(?:everyday|sept)\b")]
     private static partial Regex MisspelledName();
 
     [GeneratedRegex($@"^on ({ClausePatterns.Weekday}|weekday|weekend)s?(?=$|,| )(?!.* every )")]

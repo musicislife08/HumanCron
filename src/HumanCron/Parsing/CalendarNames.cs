@@ -24,14 +24,19 @@ internal static class CalendarNames
         ["december"] = 12, ["dec"] = 12
     };
 
-    public static readonly IReadOnlyDictionary<string, DayOfWeek> Weekdays = new Dictionary<string, DayOfWeek>
+    private static readonly IReadOnlyDictionary<string, DayOfWeek> Weekdays = new Dictionary<string, DayOfWeek>
     {
         ["monday"] = DayOfWeek.Monday, ["mon"] = DayOfWeek.Monday,
         ["tuesday"] = DayOfWeek.Tuesday, ["tue"] = DayOfWeek.Tuesday,
         ["wednesday"] = DayOfWeek.Wednesday, ["wed"] = DayOfWeek.Wednesday,
-        ["thursday"] = DayOfWeek.Thursday, ["thu"] = DayOfWeek.Thursday,
+        ["thursday"] = DayOfWeek.Thursday, ["thu"] = DayOfWeek.Thursday, ["thur"] = DayOfWeek.Thursday,
         ["friday"] = DayOfWeek.Friday, ["fri"] = DayOfWeek.Friday,
         ["saturday"] = DayOfWeek.Saturday, ["sat"] = DayOfWeek.Saturday,
         ["sunday"] = DayOfWeek.Sunday, ["sun"] = DayOfWeek.Sunday
     };
+
+    /// <summary>
+    /// Read a weekday name that may be plural: "mondays", "tues"
+    /// </summary>
+    public static DayOfWeek ReadWeekday(string name) => Weekdays[name.TrimEnd('s')];
 }

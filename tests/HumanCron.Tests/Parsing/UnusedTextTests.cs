@@ -58,8 +58,6 @@ public class UnusedTextTests
     [TestCase("every")]
     [TestCase("every 30")]
     [TestCase("every other day")]
-    [TestCase("every day,")]
-    [TestCase("every day, .")]
     [TestCase("every day..")]
     [TestCase("every funday")]
     [TestCase("every 1 hour 30 minutes")]
@@ -88,6 +86,11 @@ public class UnusedTextTests
     [TestCase("every month on the 1st-4th,8th-10th", new[] { 1, 2, 3, 4, 8, 9, 10 })]
     [TestCase("every month on the 1-4,8-10", new[] { 1, 2, 3, 4, 8, 9, 10 })]
     [TestCase("every month on the 1, 15", new[] { 1, 15 })]
+    [TestCase("every month on the 1st , 15th", new[] { 1, 15 })]
+    [TestCase("every month on the 1 , 15", new[] { 1, 15 })]
+    [TestCase("every month on the 1st , 15th , 30th at 9am", new[] { 1, 15, 30 })]
+    [TestCase("every month on the 15th , 1st", new[] { 1, 15 })]
+    [TestCase("every month on the 1st,,15th", new[] { 1, 15 })]
     public void ReadsDayList(string phrase, int[] days) =>
         Assert.That(PhraseParsing.Accept(phrase).DayList, Is.EqualTo(days));
 

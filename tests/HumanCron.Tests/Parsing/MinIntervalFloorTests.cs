@@ -167,4 +167,43 @@ public class MinIntervalFloorTests
 
         Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
     }
+
+    [TestCase("every 40 minutes between minutes 0 and 50", 20)]
+    [TestCase("every 40 minutes between 0 and 50 of each hour", 20)]
+    [TestCase("every 31 minutes between minutes 0 and 59", 29)]
+    [TestCase("every 31 minutes between 0 and 59 of each hour", 29)]
+    [TestCase("every 59 minutes between minutes 0 and 59", 1)]
+    [TestCase("every 59 minutes between 0 and 59 of each hour", 1)]
+    [TestCase("every 40 minutes between minutes 0 and 30", 60)]
+    [TestCase("every 20 minutes between minutes 50 and 35", 20)]
+    [TestCase("every hour between minutes 30 and 30", 60)]
+    [TestCase("every 20 hours between hours 0 and 23", 4 * 60)]
+    [TestCase("every 20 hours between 0 and 23 of each day", 4 * 60)]
+    [TestCase("every 23 hours between hours 0 and 23", 60)]
+    [TestCase("every 3 hours between hours 22 and 6", 3 * 60)]
+    [TestCase("every 20 hours between hours 0 and 12", 24 * 60)]
+    [TestCase("every 45 minutes on monday", 15)]
+    [TestCase("every 45 minutes between 9am and 5pm", 15)]
+    [TestCase("every 90 minutes on monday", 60)]
+    [TestCase("every 5 hours in january", 4 * 60)]
+    [TestCase("every 45 seconds on monday", 0.25)]
+    [TestCase("every 2 days in january,february", 24 * 60)]
+    public void Parse_FloorIsTheSmallestRealGap(string phrase, double gapMinutes)
+    {
+        var gap = TimeSpan.FromMinutes(gapMinutes);
+
+        Assert.That(_parser.Parse(phrase, new ScheduleParserOptions { MinInterval = gap }),
+            Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
+        var tooHigh = _parser.Parse(phrase, new ScheduleParserOptions { MinInterval = gap + TimeSpan.FromSeconds(1) });
+        Assert.That(tooHigh, Is.TypeOf<ParseResult<ScheduleSpec>.Error>());
+        Assert.That(((ParseResult<ScheduleSpec>.Error)tooHigh).Reason, Is.EqualTo(ParseErrorReason.BelowMinInterval));
+    }
+
+    [Test]
+    public void Parse_YearlyInSeveralMonths_IsNotMeasuredAsAYear()
+    {
+        var options = new ScheduleParserOptions { MinInterval = TimeSpan.FromDays(60) };
+
+        Assert.That(_parser.Parse("every year in april,may", options), Is.TypeOf<ParseResult<ScheduleSpec>.Error>());
+    }
 }

@@ -1,5 +1,6 @@
 using HumanCron.Models;
 using HumanCron.Models.Internal;
+using HumanCron.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -70,7 +71,9 @@ internal static class PhraseRules
                        $"Use only one, for example \"{interval} {day.Text}\".";
             }
 
-            return spec.Unit == IntervalUnit.Months ? AskWhichWeekdayOfMonth(spec) : null;
+            return spec.Unit == IntervalUnit.Months
+                ? AskWhichWeekdayOfMonth(spec)
+                : AskWhichWeekdayOfYear(spec, weekday, phrase.Find(ScheduleParts.Month)?.Text);
         }
 
         if (spec.Unit == IntervalUnit.Months && day is null && phrase.Find(ScheduleParts.Month) is { } month)
@@ -98,6 +101,15 @@ internal static class PhraseRules
         return $"Which {day} of the month? Try \"{interval} on 1st {name}\" or \"{interval} on last {name}\".";
     }
 
+    private static string AskWhichWeekdayOfYear(ScheduleSpec spec, Clause weekday, string? month)
+    {
+        var interval = DescribeInterval(spec);
+        var name = FirstWeekday(spec).ToString().ToLowerInvariant();
+        return $"\"{weekday.Text}\" does not say which day of the year. " +
+               $"Try \"{interval} on 1st {name} {month ?? "in january"}\" " +
+               $"or \"{interval} on last {name} {month ?? "in december"}\".";
+    }
+
     /// <summary>
     /// Clauses that cannot be true together. One of them would have to be dropped, so both modes refuse.
     /// </summary>
@@ -113,15 +125,6 @@ internal static class PhraseRules
         if (day is not null && !monthly && !CanRunInside(day, spec))
         {
             return $"Day-of-month (\"{day.Text}\") needs an interval in months or years, for example \"every month {day.Text}\".";
-        }
-
-        if (spec.Unit == IntervalUnit.Years && day is null && FindPlainWeekday(phrase) is { } weekday)
-        {
-            var name = (spec.DayPattern is null ? FirstWeekday(spec) : DayOfWeek.Monday).ToString().ToLowerInvariant();
-            var month = phrase.Find(ScheduleParts.Month)?.Text;
-            return $"\"{weekday.Text}\" does not say which day of the year. " +
-                   $"Try \"{DescribeInterval(spec)} on 1st {name} {month ?? "in january"}\" " +
-                   $"or \"{DescribeInterval(spec)} on last {name} {month ?? "in december"}\".";
         }
 
         if (day is not null && RepeatsEachMonth(day) && monthly && spec is not { Unit: IntervalUnit.Months, Interval: 1 })
@@ -168,8 +171,8 @@ internal static class PhraseRules
     };
 
     private static bool RepeatsEachMonth(Clause day) =>
-        day.Text.EndsWith("of each month", StringComparison.OrdinalIgnoreCase) ||
-        day.Text.EndsWith("of every month", StringComparison.OrdinalIgnoreCase);
+        day.Text.Contains(" of each month", StringComparison.OrdinalIgnoreCase) ||
+        day.Text.Contains(" of every month", StringComparison.OrdinalIgnoreCase);
 
     private static string Contradict(string first, string second) =>
         $"\"{first}\" and \"{second}\" contradict each other. Use only one of them.";
@@ -177,27 +180,34 @@ internal static class PhraseRules
     private static string? FindDateThatNeverOccurs(ScheduleSpec spec)
     {
         var months = Months(spec.Month);
-        if (months.Count == 0 || EarliestDay(spec) is not { } day || months.Any(month => day <= LongestLength(month)))
+        if (months.Count == 0 || FindDayAfter(months.Max(LongestLength), spec) is not { } day)
         {
             return null;
         }
 
         var name = CalendarNames.Months.First(pair => pair.Value == months[0]).Key;
         return spec.LastDayOffset is null
-            ? $"There is no day \"{name} {day}\", so this would never run."
-            : $"There are never {day} days in {name}, so this would never run.";
+            ? $"There is no day \"{name} {day}\", so it would never run."
+            : $"There are never {day} days in {name}, so it would never run.";
     }
 
     /// <summary>
-    /// The smallest day of the month the phrase names. "3rd to last day" needs a month of at least 3 days.
+    /// A day the phrase names that comes after the longest named month ends. Every day of a list must
+    /// occur. A range only needs to start inside the month, because "between the 1st and 31st" means all of it.
     /// </summary>
-    private static int? EarliestDay(ScheduleSpec spec) => spec switch
+    private static int? FindDayAfter(int length, ScheduleSpec spec)
     {
-        { LastDayOffset: { } offset } => offset + 1,
-        { DayList: { Count: > 0 } days } => days.Min(),
-        { DayStart: { } start, DayEnd: { } end } => start <= end ? start : 1,
-        _ => spec.DayOfMonth
-    };
+        IReadOnlyList<int?> days = spec switch
+        {
+            // "3rd to last day" needs a month of at least 3 days
+            { LastDayOffset: { } offset } => [offset + 1],
+            { DayList: { Count: > 0 } list } => list.Select(day => (int?)day).ToList(),
+            { DayStart: { } start, DayEnd: { } end } => [start <= end ? start : 1],
+            _ => [spec.DayOfMonth]
+        };
+
+        return days.FirstOrDefault(day => day > length);
+    }
 
     private static IReadOnlyList<int> Months(MonthSpecifier month) => month switch
     {
@@ -222,22 +232,12 @@ internal static class PhraseRules
     }
 
     /// <summary>
-    /// "every 5 minutes between 0 and 30 of each hour" steps through the range. A window of clock times
-    /// ends on the hour, which matters when the schedule runs inside the hour.
+    /// "every 5 minutes between 0 and 30 of each hour" steps through the range
     /// </summary>
     private static ScheduleSpec ApplyIntervalToRange(ClausePhrase phrase)
     {
         var spec = phrase.Spec;
-        if (phrase.Has(ClauseKind.ClockWindow))
-        {
-            spec = spec with
-            {
-                EndsOnTheHour = spec.Unit is IntervalUnit.Seconds or IntervalUnit.Minutes
-                                || phrase.Find(ScheduleParts.Minutes) is not null
-            };
-        }
-
-        return spec switch
+        spec = spec switch
         {
             { Interval: 1 } => spec,
             { Unit: IntervalUnit.Minutes, MinuteStart: not null } => spec with { MinuteStep = spec.Interval },
@@ -245,7 +245,23 @@ internal static class PhraseRules
             { Unit: IntervalUnit.Days, DayStart: not null } => spec with { DayStep = spec.Interval },
             _ => spec
         };
+
+        return phrase.Has(ClauseKind.ClockWindow) ? spec with { EndsOnTheHour = RunsInsideTheHour(spec) } : spec;
     }
+
+    /// <summary>
+    /// Whether the schedule can run later than the first moment of an hour
+    /// </summary>
+    private static bool RunsInsideTheHour(ScheduleSpec spec) => spec switch
+    {
+        { Unit: IntervalUnit.Seconds } when spec.Interval % 60 != 0 => true,
+        { MinuteList: { } minutes } => minutes.Any(minute => minute > 0),
+        { MinuteStart: { } start, MinuteEnd: { } end } =>
+            RangeValues.Expand(start, end, spec.MinuteStep ?? 1, 60).Any(minute => minute > 0),
+        { Unit: IntervalUnit.Seconds } => spec.Interval % 3600 != 0,
+        { Unit: IntervalUnit.Minutes } => spec.Interval % 60 != 0,
+        _ => false
+    };
 
     private static ParseResult<ScheduleSpec> Refuse(string message) =>
         new ParseResult<ScheduleSpec>.Error(message, ParseErrorReason.NotUnderstood);

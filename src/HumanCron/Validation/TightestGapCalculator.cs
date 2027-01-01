@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HumanCron.Models.Internal;
+using HumanCron.Utilities;
 
 namespace HumanCron.Validation;
 
@@ -15,50 +16,71 @@ internal static class TightestGapCalculator
 {
     internal static TimeSpan Calculate(ScheduleSpec spec)
     {
-        // Seconds, minutes and hours repeat inside the day, so neither the chosen days nor a coarser
-        // list or range makes the gap any longer.
+        // Finest unit first: a chosen day, or a coarser list or range, never makes the gap any shorter.
         if (spec.Unit == IntervalUnit.Seconds)
         {
-            return PlainIntervalGap(spec.Interval, spec.Unit);
+            return TimeSpan.FromSeconds(IntervalGap(spec, 60));
         }
 
-        if (spec.MinuteList is { Count: > 0 } minuteList)
+        if (MinuteValues(spec) is { Count: > 0 } minutes)
         {
-            return MinuteListGap(minuteList);
-        }
-
-        if (spec.MinuteStart.HasValue)
-        {
-            return TimeSpan.FromMinutes(spec.MinuteStep ?? 1);
+            return TimeSpan.FromMinutes(SmallestGap(minutes, 60));
         }
 
         if (spec.Unit == IntervalUnit.Minutes)
         {
-            return PlainIntervalGap(spec.Interval, spec.Unit);
+            return TimeSpan.FromMinutes(IntervalGap(spec, 60));
         }
 
-        if (spec.HourList is { Count: > 0 } hourList)
+        if (HourValues(spec) is { Count: > 0 } hours)
         {
-            return HourListGap(hourList);
-        }
-
-        if (spec.HourStart.HasValue)
-        {
-            return TimeSpan.FromHours(spec.HourStep ?? 1);
+            return TimeSpan.FromHours(SmallestGap(hours, 24));
         }
 
         if (spec.Unit == IntervalUnit.Hours)
         {
-            return PlainIntervalGap(spec.Interval, spec.Unit);
+            return TimeSpan.FromHours(IntervalGap(spec, 24));
         }
 
-        if (IsAtMostDaily(spec))
+        // Days count from the 1st again in every month, so "every 2 days in january,february" runs on
+        // January 31 and February 1.
+        if (IsAtMostDaily(spec) || (spec.Unit == IntervalUnit.Days && !IsPlainInterval(spec)))
         {
-            return TimeSpan.FromHours(24);
+            return TimeSpan.FromDays(1);
+        }
+
+        // "every year in april,may" runs in each of the months
+        if (spec is { Unit: IntervalUnit.Years, Month: MonthSpecifier.List or MonthSpecifier.Range })
+        {
+            return PlainIntervalGap(1, IntervalUnit.Months);
         }
 
         return PlainIntervalGap(spec.Interval, spec.Unit);
     }
+
+    private static IReadOnlyList<int>? MinuteValues(ScheduleSpec spec) =>
+        spec is { MinuteStart: { } start, MinuteEnd: { } end }
+            ? RangeValues.Expand(start, end, spec.MinuteStep ?? 1, 60)
+            : spec.MinuteList;
+
+    private static IReadOnlyList<int>? HourValues(ScheduleSpec spec) =>
+        spec is { HourStart: { } start, HourEnd: { } end }
+            ? RangeValues.Expand(start, end, spec.HourStep ?? 1, 24)
+            : spec.HourList;
+
+    /// <summary>
+    /// A plain interval is measured as written: it runs exactly that way, or the target refuses it. With
+    /// any other clause only cron can run it, and cron counts from 0 again in every minute, hour or day:
+    /// "every 45 minutes on monday" runs at :00 and :45, 15 minutes apart.
+    /// </summary>
+    private static int IntervalGap(ScheduleSpec spec, int cycle) =>
+        IsPlainInterval(spec)
+            ? spec.Interval
+            : Math.Min(spec.Interval, SmallestGap(RangeValues.Expand(0, cycle - 1, spec.Interval, cycle), cycle));
+
+    private static bool IsPlainInterval(ScheduleSpec spec) =>
+        spec with { TimeOfDay = null } ==
+        new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone };
 
     // Day-of-week/day-of-month/weekday constraints can never fire twice on the same
     // calendar day, so 24h is an exact lower bound here, not just a pessimistic guess.
@@ -90,21 +112,18 @@ internal static class TightestGapCalculator
         _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "Unknown interval unit"),
     };
 
-    private static TimeSpan MinuteListGap(IReadOnlyList<int> sortedMinutes) =>
-        TimeSpan.FromMinutes(sortedMinutes.Count == 1 ? 60 : CyclicMinGap(sortedMinutes, 60));
-
-    private static TimeSpan HourListGap(IReadOnlyList<int> sortedHours) =>
-        TimeSpan.FromHours(sortedHours.Count == 1 ? 24 : CyclicMinGap(sortedHours, 24));
-
-    // sortedValues must already be sorted ascending (the parser guarantees this).
-    private static int CyclicMinGap(IReadOnlyList<int> sortedValues, int cycleLength)
+    /// <summary>
+    /// The smallest distance between sorted values, including the one from the last value to the first
+    /// value of the next hour or day. A single value repeats once per cycle.
+    /// </summary>
+    private static int SmallestGap(IReadOnlyList<int> sortedValues, int cycle)
     {
-        var minGap = cycleLength - sortedValues[^1] + sortedValues[0]; // wraparound baseline
+        var smallest = cycle - sortedValues[^1] + sortedValues[0];
         for (var i = 1; i < sortedValues.Count; i++)
         {
-            minGap = Math.Min(minGap, sortedValues[i] - sortedValues[i - 1]);
+            smallest = Math.Min(smallest, sortedValues[i] - sortedValues[i - 1]);
         }
 
-        return minGap;
+        return smallest;
     }
 }

@@ -25,6 +25,14 @@ public partial class RefusedPhraseTests
         Assert.That(PhraseParsing.Accept(phrase, TranslationMode.Relaxed).DayOfWeek, Is.EqualTo(DayOfWeek.Monday));
     }
 
+    [TestCase("every year on monday")]
+    [TestCase("every 2 years on mondays at 9am")]
+    public void YearlyOnAWeekday_IsRefusedOnlyInStrict(string phrase)
+    {
+        Assert.That(PhraseParsing.Refuse(phrase), Does.Contain("on 1st monday in january"));
+        Assert.That(PhraseParsing.Accept(phrase, TranslationMode.Relaxed).DayOfWeek, Is.EqualTo(DayOfWeek.Monday));
+    }
+
     [Test]
     public void MonthlyOnWeekdays_SuggestsOneDay()
     {
@@ -53,6 +61,9 @@ public partial class RefusedPhraseTests
     [TestCase("every month between the 30th and 31st in february", "february 30")]
     [TestCase("every month on weekday nearest the 30th in february", "february 30")]
     [TestCase("every month on 31st to last day in april", "31")]
+    [TestCase("every month on the 15th and 30th in february", "february 30")]
+    [TestCase("every month on the 28-31 in february", "february 30")]
+    [TestCase("every month on the 1st, 31st in april,june", "april 31")]
     public void DateThatNeverOccurs(string phrase, string quoted)
     {
         Assert.That(PhraseParsing.Refuse(phrase), Does.Contain(quoted));
@@ -62,7 +73,9 @@ public partial class RefusedPhraseTests
     [TestCase("every year on february 29")]
     [TestCase("every month on 31")]
     [TestCase("every month on the 30th in january,february")]
-    [TestCase("every month on the 15th and 30th in february")]
+    [TestCase("on 31 in february, march")]
+    [TestCase("every month on the 15th and 31st in february,march")]
+    [TestCase("every 2 days between the 1st and 31st in february")]
     [TestCase("every month on 29th to last day in february")]
     public void DateThatSometimesOccurs_IsAccepted(string phrase) => PhraseParsing.Accept(phrase);
 
@@ -109,8 +122,9 @@ public partial class RefusedPhraseTests
     [TestCase("every 2 weeks on last friday")]
     [TestCase("every week on january 1st")]
     [TestCase("every 2 days on january 1st")]
-    [TestCase("every year on monday")]
+    [TestCase("on 15 every day")]
     [TestCase("every 3 months on the 15th of every month")]
+    [TestCase("every 3 months on the 15th of every months")]
     public void PartsThatContradictEachOther(string phrase)
     {
         PhraseParsing.Refuse(phrase);
@@ -140,7 +154,6 @@ public partial class RefusedPhraseTests
     [TestCase("on monday and friday at 9am", "every monday,friday at 9am")]
     [TestCase("every day in january and april", "every day in january,april")]
     [TestCase("every day in sept at 9am", "every day in september at 9am")]
-    [TestCase("every tues", "every tuesday")]
     [TestCase("every hour at minutes 0 and 30", "every hour at minutes 0,30")]
     [TestCase("every hour at minute 30", "every hour at minutes 30")]
     [TestCase("every month on 1,15 at 9am", "every month on the 1,15 at 9am")]
