@@ -1,0 +1,235 @@
+# Native schedule translation
+
+Date: 2026-12-31
+Status: draft, all platform questions decided, awaiting final review
+
+## Goal
+
+HumanCron turns plain language into cron exactly as cron works, in both directions, with minimal
+loss. When a target cannot express a phrase natively, the caller gets an error and decides what to
+do. HumanCron does not work around the target, and it never drops part of a phrase.
+
+It serves two people: someone who does not know cron and writes a schedule in words they understand,
+and someone who has a cron expression and wants to know what it does. Neither can be expected to
+know cron's quirks, so errors and generated text must make sense without that knowledge.
+
+Developers use HumanCron to offer schedules in an app without exposing cron, or to build tools that
+read cron and explain it. HumanCron does what the destination really supports, and tells the caller
+when something is impossible (error) or may become wrong over time (warning).
+
+"Minimal loss" means: converting back may change the wording, but never the fire times.
+
+## Why
+
+The matrix tests in `tests/HumanCron.Tests/Matrix` fail 144 of 296 checks on 0.10.0 (net11.0 run).
+Examples:
+
+| Phrase | Target | Actual behavior |
+| --- | --- | --- |
+| `every year on april 10 at 9am` | Quartz | January 10 every year |
+| `every week` | Quartz | every day |
+| `every month` | Unix, NCrontab | every day |
+| `every month on last day at 9am` | Unix, NCrontab | every day |
+| `every day at noon` | all | midnight |
+| `every 2 weeks on friday at 5pm` | Quartz, New York | 6pm after the spring clock change |
+
+Root causes:
+
+1. The parser searches for patterns independently and ignores text that no pattern used.
+2. The Unix and NCrontab builders ignore the fields they cannot express.
+3. The Quartz builder picks a trigger type by unit alone, then uses only part of the schedule.
+4. Documented defaults were never fully implemented, and some came from a wrong assumption that
+   cron counts from when a schedule was created.
+
+## Shared rules
+
+### Parser
+
+- Replace the independent pattern searches with one parser that must account for every word.
+  Anything left over is an error that quotes the text.
+- Values out of range are errors, never skipped (`at hours 9,25`).
+- Dates that never occur are errors (`february 30`). All three engines accept them and never fire.
+
+### Meaning of phrases
+
+The target platform decides what `every` means. Cron counts from the first value of each field:
+minute 0, hour 0, the 1st, January. Cron has no week field, so weeks follow `@weekly`.
+
+The platform fills in what a phrase leaves open. It never contradicts what the phrase says: `every
+week` names no day, so cron may choose Sunday, but `every 2 days` states a gap that `*/2` breaks.
+
+HumanCron does not override how a target works. The one thing it adds is moving times between the
+user's zone and the server's zone, and only for targets that cannot store a zone.
+
+| Phrase | Meaning | Basis |
+| --- | --- | --- |
+| `every month` | the 1st at midnight | `@monthly` |
+| `every year` | January 1 at midnight | `@yearly` |
+| `every week` | Sunday at midnight | `@weekly` |
+| `every 3 months` | January, April, July, October | `*/3` in the month field |
+| `every month on 31` | only months that have a 31st | cron day field |
+| `at noon`, `at midnight` | 12:00, 00:00 | DSL specification |
+| `3rd to last day` | `L-2` | today's `L-3` is the 4th to last day |
+
+### Even and uneven intervals
+
+Cron restarts its count in every field, so a step is exact only when it divides the field evenly.
+
+| Unit | Exact in cron |
+| --- | --- |
+| seconds, minutes | divisors of 60 |
+| hours | divisors of 24 |
+| days | 1 only, because months differ in length |
+| weeks | 1 only |
+| months | divisors of 12 |
+| years | 1 only |
+
+Everything else is an error in cron, including `every 45 minutes`, `every 7 days` and
+`every 2 days`. The error suggests a phrase that does work. Quartz expresses these with a calendar
+interval.
+
+Cron's own step stays available through the range wording, which states the restart:
+`every 2 days between the 1st and 31st of each month`.
+
+### Errors
+
+`ParseResult.Error` gains a reason so that callers can react without reading the message:
+
+| Reason | Meaning |
+| --- | --- |
+| `NotUnderstood` | the phrase is not valid HumanCron language |
+| `NotSupportedByTarget` | the phrase is valid, but this target cannot express it |
+| `BelowMinInterval` | the schedule runs more often than `MinInterval` allows |
+
+The message names the part that failed.
+
+### Warnings
+
+`ParseResult.Success` gains a list of warnings, empty by default. Each has a kind (enum) and a
+message that can be shown to a user. An error means the target cannot do what the phrase says. A
+warning means the result is usable, but the caller should know something. There are two kinds:
+
+- A clock change between the user's zone and the server's zone will move the run time. Zones with a
+  fixed difference give no warning.
+- The schedule needs a start time that the returned type cannot carry (`ToQuartzSchedule`).
+
+README examples show how to read warnings.
+
+### Output
+
+- Use the plainest syntax the target accepts. No nicknames, no wrapped ranges, no `14/6`.
+- Each target must account for every part of the parsed schedule or return an error. Adding a new
+  part without handling it in a target must fail a test.
+
+### Cron to text
+
+- The text states what the cron really does: `*/45 * * * *` becomes
+  `every hour at minutes 0,45`, and `0 0 */10 * *` becomes
+  `every month on the 1st, 11th, 21st, 31st`.
+- Steps with many values use the range wording instead of a list: `0 0 */2 * *` becomes
+  `every 2 days between the 1st and 31st of each month`.
+- Accept an optional time zone for the reader. Without one, the text states the server's time. With
+  one, the hour and the day both move, and the clock change warning applies: `0 6 * * 2` on a UTC
+  server reads as `every monday at 11pm` in Phoenix.
+- A step must never be dropped. Today `0 0 1 */3 *` reads as `every month on the 1st at 12am`.
+- If no phrase describes the cron exactly, return an error.
+
+## Platforms
+
+Measured on 2026-12-31 with Quartz 4.0.0 and 4.10.1, Hangfire.Core 1.8.25 and NCrontab 3.4.0.
+Unix facts come from the macOS `crontab(5)` manual (Vixie cron). No Unix engine was run.
+
+| Feature | Unix | NCrontab | Hangfire | Quartz cron |
+| --- | --- | --- | --- | --- |
+| Fields | 5 | 5 or 6 | 5 or 6 | 6 or 7 |
+| Sunday | 0 or 7 | 0 | 0 or 7 | 1 |
+| Seconds | no | yes | yes | yes |
+| Year | no | no | no | yes |
+| `L`, `L-n`, `LW`, `nW`, `#` | no | no | yes | yes |
+| Day of month and weekday together | either matches | both match | both match | either matches |
+| Wrapped range (`FRI-MON`) | not documented | accepted, wrong days | yes | yes |
+| Oversized step (`*/90` minutes) | not documented | accepted, runs hourly | rejected | rejected |
+| Carries a time zone | no | no | yes, in job options | yes |
+
+No target's "day of month and weekday together" behavior is relied on. A phrase that combines them
+is an error.
+
+### 1. Unix
+
+- The target is Vixie-style crontab, as on common Linux distributions and macOS.
+- Errors: seconds, years, last day, nth weekday, nearest weekday, uneven intervals.
+- Weekdays are written as numbers. The manual does not allow ranges or lists of names.
+- When the user's zone differs from the server's, the day must move with the hour: Monday 11pm in
+  Phoenix is `0 6 * * 2` in UTC. Hour lists and ranges must move too. If the move crosses a month
+  boundary that cron cannot express, return an error.
+- A converted time uses today's difference between the zones. If that difference changes during the
+  year, the result succeeds with a warning that says when and how the run time will move.
+
+### 2. NCrontab
+
+- Same as Unix, plus seconds. Sunday is always 0.
+- NCrontab silently accepts wrapped ranges and oversized steps with the wrong meaning, so HumanCron
+  must never emit them.
+- Same time zone conversion and warning as Unix.
+
+### 3. Hangfire
+
+- Becomes its own target instead of using the NCrontab converter.
+- Adds last day, nth weekday and nearest weekday natively.
+- `weekday nearest the 31st` skips short months in Hangfire, but uses their last weekday in Quartz.
+  This must be documented.
+- Today times are converted to the server's zone, while `RecurringJobOptions.TimeZone` defaults to
+  UTC. Jobs run at the wrong hour unless the server is in UTC or the caller sets the zone.
+- Convert nothing. Hangfire stores a zone with each job, so pass it through the job options. The zone
+  is, in order: the user's zone given with the phrase or the fluent schedule, the zone in the
+  caller's job options, UTC. UTC is Hangfire's own default.
+- The text methods gain a way to pass the user's zone. They have none today.
+- No clock change warning is needed.
+
+### 4. Quartz
+
+- Use a cron trigger whenever cron is exact. Otherwise use a calendar interval when that is exact.
+  Otherwise return an error.
+- Calendar intervals cover `every 2 weeks on friday`, `every 45 minutes`, `every 10 days`,
+  `every 5 months on the 15th` and `every 2 years on april 10`.
+- Always set `PreserveHourOfDayAcrossDaylightSavings(true)`. Measured: 9am stays 9am, and a time
+  skipped by the spring change moves only on that day.
+- Calendar intervals by month on the 29th to 31st are errors. Measured: every 5 months from
+  January 31 moves to the 30th and never returns. The same applies to February 29 in intervals of
+  several years. A phrase that names no day keeps Quartz's own behavior, which is documented.
+- Errors: a calendar interval combined with several weekdays, hour or minute lists and ranges, month
+  limits, year limits, last day, nth weekday or nearest weekday.
+- A calendar interval needs a start time, but `ToQuartzSchedule` returns only a schedule. It succeeds
+  with a warning that points to `CreateTriggerBuilder`. It must not be an error, because callers use
+  it to validate what a user typed.
+- The user's zone is stored with the trigger, so nothing is converted and no warning is needed.
+- When the phrase names a day or time, the trigger starts at the next time that fits. Otherwise
+  HumanCron sets no start time and Quartz starts counting when the trigger is created, as it does
+  natively. Callers can set their own with `StartAt`.
+- An app that recreates its triggers restarts the count. That is the app's responsibility; it is
+  documented, with no warning.
+
+## Tests
+
+- Matrix per platform: phrase, expected output or expected error reason.
+- Run every accepted output through the platform's real engine and compare consecutive fire times,
+  in New York and in Phoenix. Unix output is limited to syntax whose meaning all engines share, so
+  it is checked with the 5-field Hangfire parser.
+- Matrix for cron to text to cron that compares fire times.
+- Rows that assume the old defaults change with this spec (`every week`, `every 3 months`,
+  `every 2 years`). Existing tests that require a calendar interval for `every month` change too.
+- `INTEGRATION.md` has clock changes for Quartz backwards. Measured: cron triggers keep the hour, and
+  calendar intervals drift unless `PreserveHourOfDayAcrossDaylightSavings` is set.
+- Cover the fluent builder and `MinInterval`. From reading the code, `every 5 minutes on monday`
+  counts as a daily schedule and passes a 15 minute floor; this needs a test first.
+
+## Delivery
+
+One branch and one release, in this order: package updates, error reasons, parser, Unix, NCrontab,
+Hangfire, Quartz, cron to text, documentation. Each platform is finished with its matrix green
+before the next one starts.
+
+Suggested version: 0.11.0, marked as breaking. No compatibility layer. The release notes list the
+phrases whose fire times change and the phrases that are now refused. They also say that
+upgrading does not repair triggers already saved in a persistent Quartz store: apps must recreate
+them.
