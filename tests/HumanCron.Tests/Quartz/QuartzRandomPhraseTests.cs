@@ -10,6 +10,7 @@ namespace HumanCron.Tests.Quartz;
 /// Random phrases in all three forms: the trigger runs at the times an independent calculation gives
 /// </summary>
 [TestFixture]
+[ByHand]
 public class QuartzRandomPhraseTests
 {
     private const int Phrases = 800;

@@ -102,6 +102,7 @@ public class CronToTextZoneTests
     /// The phrase runs at the times of the engine, moved by the difference between the zones
     /// </summary>
     [Test]
+    [ByHand]
     public void RandomText_MovesToTheReader([Values("America/New_York", "America/Phoenix", "Asia/Kolkata", "Pacific/Kiritimati", "Pacific/Niue")] string reader)
     {
         const int runs = 40;

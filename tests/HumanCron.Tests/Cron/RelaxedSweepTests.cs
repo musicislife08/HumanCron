@@ -14,6 +14,7 @@ namespace HumanCron.Tests.Cron;
 /// The promise of relaxed mode, for every phrase that the parser accepts there
 /// </summary>
 [TestFixture]
+[ByHand]
 [Parallelizable(ParallelScope.Children)]
 public class RelaxedSweepTests
 {

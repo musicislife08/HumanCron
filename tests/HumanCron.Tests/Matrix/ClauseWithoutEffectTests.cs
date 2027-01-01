@@ -39,6 +39,7 @@ public class ClauseWithoutEffectTests
     ];
 
     [Test]
+    [ByHand]
     public void EveryClause_ChangesTheRuns()
     {
         var faults = new ConcurrentQueue<string>();

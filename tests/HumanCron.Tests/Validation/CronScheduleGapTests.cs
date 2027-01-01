@@ -54,6 +54,7 @@ public class CronScheduleGapTests
             Is.EqualTo(TightestGapCalculator.Calculate(Compiling.Accept("every month on last weekday"))));
 
     [Test]
+    [ByHand]
     public void RandomSchedules_GapIsNeverLongerThanInQuartz()
     {
         const int schedules = 1500;

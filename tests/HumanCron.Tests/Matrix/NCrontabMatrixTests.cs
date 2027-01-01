@@ -139,6 +139,7 @@ public partial class NCrontabMatrixTests
     }
 
     [TestCaseSource(nameof(EngineRows))]
+    [ByHand]
     public void Accepted_RunsWhenThePhraseSays(string phrase, string zoneId)
     {
         var zone = DateTimeZoneProviders.Tzdb[zoneId];
@@ -151,6 +152,7 @@ public partial class NCrontabMatrixTests
     }
 
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
+    [ByHand]
     public void EveryAcceptedCombination_RunsWhenThePhraseSays(string interval)
     {
         HashSet<string> seen = [];

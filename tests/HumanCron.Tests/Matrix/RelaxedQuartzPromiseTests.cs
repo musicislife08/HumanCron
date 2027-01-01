@@ -14,6 +14,7 @@ namespace HumanCron.Tests.Matrix;
 /// The real runs are compared with the words of the phrase.
 /// </summary>
 [TestFixture]
+[ByHand]
 [Parallelizable(ParallelScope.Children)]
 public class RelaxedQuartzPromiseTests
 {

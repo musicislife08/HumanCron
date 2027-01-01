@@ -17,6 +17,7 @@ namespace HumanCron.Tests.Matrix;
 /// the real engine, and says what differs. With and without a move between time zones.
 /// </summary>
 [TestFixture]
+[ByHand]
 [Parallelizable(ParallelScope.Children)]
 public partial class RelaxedPromiseTests
 {

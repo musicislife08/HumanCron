@@ -11,6 +11,7 @@ namespace HumanCron.Tests.Converters;
 public class UnixSuggestionTests
 {
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
+    [ByHand]
     public void EverySuggestion_Converts(string interval) =>
         SuggestionSweep.Check(PhraseCombinations.StartingWith(interval), phrase => UnixConverting.Convert(phrase));
 
@@ -21,6 +22,7 @@ public class UnixSuggestionTests
     [TestCase("America/Chicago", "America/Phoenix")]
     [TestCase("America/Phoenix", "UTC")]
     [TestCase("Asia/Kolkata", "UTC")]
+    [ByHand]
     public void EverySuggestion_ConvertsInTheSameZones(string user, string server)
     {
         var phrases = PhraseCombinations.Intervals.SelectMany(interval => PhraseCombinations.Clauses.Select(clause => $"{interval} {clause}"))

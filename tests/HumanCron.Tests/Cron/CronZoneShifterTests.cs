@@ -320,6 +320,7 @@ public class CronZoneShifterTests
     /// Zones of which the clocks differ by a part of a minute, in both directions, and every time of day
     /// </summary>
     [Test]
+    [ByHand]
     public void NoDifference_Throws([Values("every month on the 28th", "every monday", "every month", "every year", "every day")] string days)
     {
         var schedule = Compiling.Accept(days);

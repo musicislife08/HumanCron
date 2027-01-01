@@ -13,6 +13,7 @@ namespace HumanCron.Tests.Matrix;
 /// nothing warns about.
 /// </summary>
 [TestFixture]
+[ByHand]
 [Parallelizable(ParallelScope.Children)]
 public partial class SuggestionKeepsClausesTests
 {

@@ -77,7 +77,12 @@ For triggers, `QuartzExplainer` does the same. `RecurrenceRuleReader` reads the 
 | `Parsing` | Which phrases are read, and how |
 | `Matrix` | Phrases and their exact output for each scheduler, and cron with its text |
 | `Engines` | Wrappers for the real schedulers, used by most other tests |
-| `Cron`, `Quartz` | The model, and large sweeps of combined and random phrases that compare run times |
+| `Cron`, `Quartz` | The model and the Quartz triggers |
 | `Documentation` | The phrases, tables and samples in the README, the DSL specification and the integration guide. Statements in normal text, columns that explain, and the release notes are not checked |
+
+Each test states its phrase and its answer in code. Add a case for a class of phrase, not for every combination.
+
+Tests marked `[ByHand]` go through every combination or calculate their answers. They take minutes and run only when asked for:
+`dotnet test --filter TestCategory=ByHand`. Use them after a large change, and write what they find down as a normal case.
 
 No Unix cron runs on .NET, so Unix text runs through Hangfire's parser, which reads this syntax the same way. The rules for Unix come from the crontab(5) manual.

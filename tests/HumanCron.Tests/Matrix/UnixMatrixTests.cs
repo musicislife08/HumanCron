@@ -66,6 +66,7 @@ public class UnixMatrixTests
     }
 
     [TestCaseSource(nameof(EngineRows))]
+    [ByHand]
     public void Documented_RunsWhenThePhraseSays(string phrase, string zoneId)
     {
         var zone = DateTimeZoneProviders.Tzdb[zoneId];

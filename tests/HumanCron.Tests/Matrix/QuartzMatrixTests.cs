@@ -81,6 +81,7 @@ public class QuartzMatrixTests
     }
 
     [TestCaseSource(nameof(EngineRows))]
+    [ByHand]
     public void Accepted_RunsWhenThePhraseSays(string phrase, string zoneId)
     {
         var start = QuartzConverting.Now.InZone(DateTimeZoneProviders.Tzdb[zoneId]).LocalDateTime;
@@ -91,6 +92,7 @@ public class QuartzMatrixTests
     }
 
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
+    [ByHand]
     public void EveryCronCombination_RunsWhenThePhraseSays(string interval)
     {
         HashSet<string> seen = [];

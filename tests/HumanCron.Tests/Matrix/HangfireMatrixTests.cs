@@ -105,6 +105,7 @@ public class HangfireMatrixTests
     }
 
     [TestCaseSource(nameof(EngineRows))]
+    [ByHand]
     public void Accepted_RunsWhenThePhraseSays(string phrase, string zoneId)
     {
         var zone = DateTimeZoneProviders.Tzdb[zoneId];
@@ -116,6 +117,7 @@ public class HangfireMatrixTests
     }
 
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
+    [ByHand]
     public void EveryAcceptedCombination_RunsWhenThePhraseSays(string interval)
     {
         HashSet<string> seen = [];

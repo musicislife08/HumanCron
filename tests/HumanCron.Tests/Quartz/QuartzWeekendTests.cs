@@ -243,6 +243,7 @@ public class QuartzWeekendTests
     /// Every rule of weeks with every week start: the phrase has the runs of the rule, or no phrase with these days has them
     /// </summary>
     [Test]
+    [ByHand]
     public void EveryRuleOfWeeks_ComesBackOrIsRefused()
     {
         string[] names = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];

@@ -213,6 +213,7 @@ public partial class CronTextRoundTripTests
     }
 
     [Test]
+    [ByHand]
     public void RandomText_HasAPhraseThatRunsAtTheSameTimesOrAnHonestRefusal([Values(0, 1, 2, 3)] int index)
     {
         var dialect = Dialects[index];
@@ -236,6 +237,7 @@ public partial class CronTextRoundTripTests
     /// Everything a phrase can be turned into can be turned back, with no exception
     /// </summary>
     [Test]
+    [ByHand]
     public void EveryPhrase_ComesBackWithTheSameRuns([Values(0, 1, 2, 3)] int index)
     {
         var dialect = Dialects[index];

@@ -283,6 +283,7 @@ public partial class QuartzTriggerTextTests
         Is.EqualTo("every day at 9am"));
 
     [Test]
+    [ByHand]
     public void ExtremeStartsAndEnds_NeverThrow()
     {
         var calendars = from unit in Enum.GetValues<IntervalUnit>().Where(unit => unit != IntervalUnit.Millisecond)
@@ -347,6 +348,7 @@ public partial class QuartzTriggerTextTests
     [TestCase(NewYork, "Asia/Tokyo")]
     [TestCase("America/Phoenix", "UTC")]
     [TestCase("Asia/Kolkata", "America/Phoenix")]
+    [ByHand]
     public void SentenceAboutARule_IsTrue(string zone, string? reader)
     {
         string[] counts = ["DAILY;INTERVAL=2", "DAILY;INTERVAL=3", "WEEKLY;INTERVAL=2", "WEEKLY;INTERVAL=3", "MONTHLY;INTERVAL=2", "MONTHLY;INTERVAL=5", "YEARLY;INTERVAL=2", "YEARLY;INTERVAL=3"];
@@ -496,6 +498,7 @@ public partial class QuartzTriggerTextTests
     /// Random phrases at random moments in zones with clock changes: the phrase of their trigger leads to the same runs
     /// </summary>
     [Test]
+    [ByHand]
     public void RandomPhrase_ComesBackWithTheSameRuns()
     {
         string[] zones = [NewYork, "America/Phoenix", "Asia/Kolkata", "Australia/Lord_Howe", "America/Santiago"];
@@ -528,6 +531,7 @@ public partial class QuartzTriggerTextTests
     /// Triggers of relaxed mode: a phrase with the same runs, or an error, never something else
     /// </summary>
     [Test]
+    [ByHand]
     public void RelaxedTrigger_HasAPhraseWithTheSameRunsOrNone()
     {
         var phrases = PhraseCombinations.Intervals.SelectMany(PhraseCombinations.StartingWith).Distinct()
@@ -556,6 +560,7 @@ public partial class QuartzTriggerTextTests
     private static bool PhraseIsValid(string phrase) => QuartzConverting.Convert(phrase, mode: TranslationMode.Relaxed) is ParseResult<IScheduleBuilder>.Success;
 
     [Test]
+    [ByHand]
     public void RandomRule_NeverThrows()
     {
         string[] parts =

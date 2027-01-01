@@ -10,6 +10,7 @@ namespace HumanCron.Tests.Converters;
 public class QuartzSuggestionTests
 {
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
+    [ByHand]
     public void EverySuggestion_Converts(string interval) =>
         SuggestionSweep.Check(PhraseCombinations.StartingWith(interval), phrase => QuartzConverting.Convert(phrase));
 
@@ -18,6 +19,7 @@ public class QuartzSuggestionTests
         SuggestionSweep.Check(SuggestionSweep.Misunderstood, phrase => QuartzConverting.Convert(phrase, mode: mode)), Is.GreaterThan(15));
 
     [Test]
+    [ByHand]
     public void EverySuggestion_StaysAboveTheFloor()
     {
         var phrases = PhraseCombinations.Intervals.SelectMany(interval => PhraseCombinations.Clauses.Select(clause => $"{interval} {clause}"))

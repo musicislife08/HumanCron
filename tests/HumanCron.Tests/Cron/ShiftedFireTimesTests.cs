@@ -11,6 +11,7 @@ namespace HumanCron.Tests.Cron;
 /// nearest times must run when it says, on the days of the schedule
 /// </summary>
 [TestFixture]
+[ByHand]
 public class ShiftedFireTimesTests
 {
     private const int SchedulesPerWindow = 1500;

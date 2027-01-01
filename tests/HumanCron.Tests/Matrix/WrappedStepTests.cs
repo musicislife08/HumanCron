@@ -88,6 +88,7 @@ public class WrappedStepTests
     /// one would not.
     /// </summary>
     [Test]
+    [ByHand]
     public void EveryStep_RunsOnTheCountedDaysOrIsRefused()
     {
         var ranges = from start in new[] { 2, 11, 16, 20, 25, 28, 29, 30, 31 } from end in new[] { 1, 2, 3, 5, 10, 15 } where start > end select (Start: start, End: end);

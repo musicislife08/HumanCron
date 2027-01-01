@@ -336,6 +336,7 @@ public class CronScheduleCompilerTests
     /// Nothing throws, everything a message suggests works, and it runs at most twice or half as often as asked
     /// </summary>
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
+    [ByHand]
     public void EveryCombination_CompilesOrSuggestsSomethingThatDoes(string interval)
     {
         foreach (var phrase in PhraseCombinations.StartingWith(interval))

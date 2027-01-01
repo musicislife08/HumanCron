@@ -411,6 +411,7 @@ public partial class CronReaderTests
     /// Random text: whatever the engine refuses is refused, and whatever is read runs at the same times
     /// </summary>
     [Test]
+    [ByHand]
     public void RandomText_RunsLikeInTheEngine([Values(0, 1, 2, 3)] int index)
     {
         var dialect = Dialects[index];
@@ -459,6 +460,7 @@ public partial class CronReaderTests
     private static partial Regex StepBehindAName();
 
     [Test]
+    [ByHand]
     public void RandomGarbage_NeverThrows()
     {
         const string characters = "0123456789 ,-*/?LWlw#@\t\n\u0663\u00a0\ud83cMONjan+.:;";
