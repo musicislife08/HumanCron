@@ -13,7 +13,7 @@ internal sealed record AskedClause(string Text)
     /// <summary>The dates it allows, or null when it says nothing about dates</summary>
     public Func<DateOnly, bool>? Date { get; private init; }
 
-    public DayOfWeek[]? Weekdays { get; private init; }
+    public DayOfWeek[]? Weekdays { get; init; }
 
     /// <summary>The number of days of a range, which limits other intervals. 0 when it is none.</summary>
     public int RangeLength { get; private init; }
@@ -47,7 +47,7 @@ internal sealed record AskedClause(string Text)
     /// <summary>Words that show that a warning speaks about this clause</summary>
     public string[] Names { get; private init; } = [];
 
-    /// <summary>Every clause of <see cref="Matrix.PhraseCombinations"/>, and ranges of days shorter than a week</summary>
+    /// <summary>Every clause of <see cref="Matrix.PhraseCombinations"/>, and ranges of days that are short or wrap from the end of a month</summary>
     public static readonly IReadOnlyDictionary<string, AskedClause> All = new AskedClause[]
     {
         new("on monday") { Weekdays = [DayOfWeek.Monday], Names = ["Monday"] },
@@ -66,10 +66,14 @@ internal sealed record AskedClause(string Text)
         new("between 9am and 9am") { Hours = [9], End = new TimeOnly(9, 0), Names = ["cannot stop at 9am"] },
         new("on the 15th") { IsDate = true, Date = date => date.Day == 15, Names = ["15th"] },
         new("on the 1st and 31st") { IsDate = true, Date = date => date.Day is 1 or 31, Names = ["31st"] },
-        new("between the 1st and 7th") { RangeStart = 1, RangeLength = 7, Date = date => date.Day <= 7, Names = ["between the 1st and 7th"] },
-        new("between the 25th and 5th") { RangeStart = 25, RangeLength = 12, Date = date => date.Day is >= 25 or <= 5, Names = ["between the 25th and 5th"] },
-        new("between the 10th and 12th") { RangeStart = 10, RangeLength = 3, Date = date => date.Day is >= 10 and <= 12, Names = ["between the 10th and 12th"] },
-        new("between the 30th and 31st") { RangeStart = 30, RangeLength = 2, Date = date => date.Day >= 30, Names = ["between the 30th and 31st"] },
+        Range("between the 1st and 7th", 1, 7),
+        Range("between the 25th and 5th", 25, 5),
+        Range("between the 10th and 12th", 10, 12),
+        Range("between the 30th and 31st", 30, 31),
+        Range("between the 29th and 2nd", 29, 2),
+        Range("between the 30th and 3rd", 30, 3),
+        Range("between the 31st and 2nd", 31, 2),
+        Range("between the 31st and 5th", 31, 5),
         new("on last day") { IsDate = true, Date = date => FromTheEnd(date) == 1, Names = ["the last day of the month"] },
         new("on day before last") { IsDate = true, Date = date => FromTheEnd(date) == 2, Names = ["the 2nd to last day"] },
         new("on 29th to last day") { IsDate = true, Date = date => FromTheEnd(date) == 29, Names = ["29th to last day"] },
@@ -95,11 +99,22 @@ internal sealed record AskedClause(string Text)
         },
         new("on january 1st") { IsDate = true, Date = date => date.Day == 1, Months = [1], Names = ["january 1st"] },
         new("on february 30") { IsDate = true, Date = _ => false, Months = [2], Names = ["no 30th in February"] },
+        new("in february") { Months = [2], Names = ["in february"] },
+        new("in april") { Months = [4], Names = ["in april"] },
+        new("in january,february") { Months = [1, 2], Names = ["in january,february"] },
         new("in january") { Months = [1], Names = ["in january"] },
         new("in january,april") { Months = [1, 4], Names = ["in january,april"] },
         new("between june and august") { Months = [6, 7, 8], Names = ["between june and august"] },
         new("in year 2027") { Year = 2027, Names = ["in the year 2027"] }
     }.ToDictionary(clause => clause.Text);
+
+    private static AskedClause Range(string text, int start, int end) => new(text)
+    {
+        RangeStart = start,
+        RangeLength = (end - start + 31) % 31 + 1,
+        Date = date => start <= end ? date.Day >= start && date.Day <= end : date.Day >= start || date.Day <= end,
+        Names = [text, $"There is no {start}th "] // when no month of the phrase has the range
+    };
 
     private static int FromTheEnd(DateOnly date) => DateTime.DaysInMonth(date.Year, date.Month) - date.Day + 1;
 

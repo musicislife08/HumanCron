@@ -1,6 +1,7 @@
 using HumanCron.Cron;
 using HumanCron.Tests.Engines;
 using NodaTime;
+using System.Collections.Concurrent;
 
 namespace HumanCron.Tests.Cron;
 
@@ -11,9 +12,13 @@ namespace HumanCron.Tests.Cron;
 /// <param name="Times">The times on each of them</param>
 internal sealed record RealRuns(IReadOnlyList<DateOnly> Dates, IReadOnlyList<TimeOnly> Times)
 {
-    private static readonly Dictionary<string, IReadOnlyList<LocalDateTime>> Cache = [];
+    // Tests run at the same time, and each distinct cron text has to run only once
+    private static readonly ConcurrentDictionary<(string Cron, bool IsNCrontab), Lazy<RealRuns>> Cache = [];
 
-    public static RealRuns Of(string cron, CronDialect dialect)
+    public static RealRuns Of(string cron, CronDialect dialect) =>
+        Cache.GetOrAdd((cron, dialect == CronDialect.NCrontab), _ => new Lazy<RealRuns>(() => Run(cron, dialect))).Value;
+
+    private static RealRuns Run(string cron, CronDialect dialect)
     {
         var fields = cron.Split(' ');
         string[] time = fields[..^3];
@@ -28,28 +33,19 @@ internal sealed record RealRuns(IReadOnlyList<DateOnly> Dates, IReadOnlyList<Tim
 
     private static IReadOnlyList<LocalDateTime> Run(string cron, CronDialect dialect, LocalDateTime end)
     {
-        var key = $"{dialect == CronDialect.NCrontab} {cron} {end}";
-        lock (Cache)
+        ICronEngine engine = dialect == CronDialect.NCrontab ? new NCrontabEngine() : new HangfireEngine();
+        List<LocalDateTime> runs = [];
+        var from = new LocalDateTime(1999, 12, 31, 23, 59, 59).InUtc().ToInstant();
+        while (true)
         {
-            if (Cache.TryGetValue(key, out var known))
+            var next = engine.Next(cron, DateTimeZone.Utc, from, 500);
+            runs.AddRange(next.TakeWhile(run => run <= end));
+            if (next.Count < 500 || next[^1] > end)
             {
-                return known;
+                return runs;
             }
 
-            ICronEngine engine = dialect == CronDialect.NCrontab ? new NCrontabEngine() : new HangfireEngine();
-            List<LocalDateTime> runs = [];
-            var from = new LocalDateTime(1999, 12, 31, 23, 59, 59).InUtc().ToInstant();
-            while (true)
-            {
-                var next = engine.Next(cron, DateTimeZone.Utc, from, 500);
-                runs.AddRange(next.TakeWhile(run => run <= end));
-                if (next.Count < 500 || next[^1] > end)
-                {
-                    return Cache[key] = runs;
-                }
-
-                from = next[^1].InUtc().ToInstant();
-            }
+            from = next[^1].InUtc().ToInstant();
         }
     }
 }

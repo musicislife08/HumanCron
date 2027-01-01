@@ -66,7 +66,6 @@ internal static class DayRelaxer
         DaysOfMonth when MissesAYear(schedule) => new LastDay(0),
         LastDay when MissesAYear(schedule) => On(1),
         NthWeekday nth when MissesAYear(schedule) => new LastDayOfWeek(nth.Day),
-        WeekdaysOnDates both when MissesAYear(schedule) => ReplaceMissing(schedule with { Day = On(both.Dates.Days.Values(1, 31)[0]) }, dialect),
         var rule => rule
     };
 
@@ -112,7 +111,6 @@ internal static class DayRelaxer
             LastDay last => $"{PhraseText.Ordinal(last.DaysBefore + 1)} to last day",
             NthWeekday nth => $"{PhraseText.Ordinal(nth.Nth)} {nth.Day}",
             NearestWeekday nearest => PhraseText.Ordinal(nearest.Day),
-            WeekdaysOnDates both => $"{PhraseText.JoinWithAnd(both.Weekdays.Select(day => $"{day}").ToList())} on those dates",
             DaysOfMonth { Days: var days } when missing.Count == 0 => PhraseText.Ordinal(days.Values(1, 31)[0]),
             _ => PhraseText.JoinWithAnd(missing.Select(PhraseText.Ordinal).ToList())
         };

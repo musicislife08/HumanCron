@@ -6,6 +6,7 @@ using HumanCron.Parsing;
 using HumanCron.Tests.Engines;
 using HumanCron.Tests.Matrix;
 using NodaTime;
+using System.Collections.Concurrent;
 
 namespace HumanCron.Tests.Cron;
 
@@ -13,6 +14,7 @@ namespace HumanCron.Tests.Cron;
 /// The promise of relaxed mode, for every phrase that the parser accepts there
 /// </summary>
 [TestFixture]
+[Parallelizable(ParallelScope.Children)]
 public class RelaxedSweepTests
 {
     private static readonly CronDialect[] Dialects = [CronDialect.Unix, CronDialect.NCrontab, CronDialect.Hangfire];
@@ -32,18 +34,33 @@ public class RelaxedSweepTests
     /// </summary>
     private static readonly string[] Clauses = [.. PhraseCombinations.Clauses, "between the 10th and 12th", "between the 30th and 31st"];
 
-    private static readonly string[] Intervals = [.. PhraseCombinations.Intervals, "every 3 days"];
+    /// <summary>
+    /// Only for <see cref="Triples"/>. Without a range, this step on a Monday can leave 84 days between two runs.
+    /// </summary>
+    private const string OnlyWithRanges = "every 5 days";
+
+    private static readonly string[] Intervals = [.. PhraseCombinations.Intervals, "every 3 days", OnlyWithRanges];
 
     /// <summary>
-    /// A weekday, a range of days and months together: only three clauses show a weekday that is missing in some years
+    /// A weekday, a range of days and months together: only three clauses show a weekday or a date that is missing in some
+    /// of the months. Ranges that wrap from the 29th to 31st have dates that February or April do not.
     /// </summary>
     private static readonly string[][] Triples =
     [
-        .. from weekday in new[] { "on monday", "on monday,friday", "on weekdays" }
-        from range in new[] { "between the 1st and 7th", "between the 25th and 5th", "between the 10th and 12th", "between the 30th and 31st" }
-        from months in new[] { "in january", "in january,april", "between june and august" }
+        .. from weekday in new[] { "", "on monday", "on monday,friday", "on weekdays" }
+        from range in new[]
+        {
+            "between the 1st and 7th", "between the 25th and 5th", "between the 10th and 12th", "between the 30th and 31st",
+            "between the 29th and 2nd", "between the 30th and 3rd", "between the 31st and 2nd", "between the 31st and 5th"
+        }
+        from months in new[] { "", "in january", "in february", "in april", "in january,february", "in january,april", "between june and august" }
         select new[] { weekday, range, months }
     ];
+
+    private static readonly string[][] Combinations =
+        [.. from first in Clauses from second in Clauses select new[] { first, second }, .. Triples];
+
+    private static string[][] CombinationsOf(string interval) => interval == OnlyWithRanges ? Triples : Combinations;
 
     private static ScheduleSpec? Parse(string phrase) =>
         new NaturalLanguageParser().Parse(phrase, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc, Mode = TranslationMode.Relaxed })
@@ -54,14 +71,14 @@ public class RelaxedSweepTests
     [TestCaseSource(nameof(Intervals))]
     public void EveryCombination_Runs(string interval)
     {
-        var combinations = (from first in Clauses from second in Clauses select new[] { first, second }).Concat(Triples).ToList();
-        Check(combinations.Select(clauses => Join(interval, clauses)));
+        Check(CombinationsOf(interval).Select(clauses => Join(interval, clauses)));
 
-        var faults = (from clauses in combinations
+        var faults = (from clauses in CombinationsOf(interval)
             let phrase = Join(interval, clauses)
             where Parse(phrase) is not null
+            let asked = AskedPhrase.Read(interval, clauses)
             from dialect in Dialects
-            from fault in CompareWithTheWords(phrase, AskedPhrase.Read(interval, clauses), dialect)
+            from fault in CompareWithTheWords(phrase, asked, dialect)
             select fault).ToList();
         Assert.That(faults, Is.Empty, $"{faults.Count} faults");
     }
@@ -154,8 +171,9 @@ public class RelaxedSweepTests
     /// </summary>
     private static IEnumerable<string> CompareWithTheWords(string phrase, AskedPhrase asked, CronDialect dialect)
     {
-        var messages = string.Join(' ', Relaxing.Messages(phrase, dialect));
-        var cron = Relaxing.Cron(phrase, dialect);
+        var relaxed = Relaxing.Relax(phrase, dialect);
+        var messages = string.Join(' ', relaxed.Warnings.Select(warning => warning.Message));
+        var cron = Relaxing.Render(relaxed.Schedule, dialect, phrase);
         var runs = RealRuns.Of(cron, dialect);
         var context = $"'{phrase}' for {dialect.Name}: {cron} | {messages}";
         foreach (var clause in asked.Clauses.Where(clause => !Holds(clause, asked, runs) && !IsNamed(clause, messages)))
@@ -178,6 +196,11 @@ public class RelaxedSweepTests
         if (asked is { HasRange: true, Weekdays: not null } && CheckReading(asked, runs, messages) is { } untrue)
         {
             yield return $"{untrue}: {context}";
+        }
+
+        foreach (var fault in asked.HasRange && messages != "" ? CheckRange(asked, runs, cron) : [])
+        {
+            yield return $"{fault}: {context}";
         }
 
         var exceptions = RelaxedException.All.Where(exception => exception.Applies(asked, dialect)).ToList();
@@ -211,6 +234,34 @@ public class RelaxedSweepTests
             [false] => "what it says about the weekday and the range is not true",
             var other => $"says {other.Count} things about the weekday and the range"
         };
+    }
+
+    /// <summary>
+    /// What holds for a range of days whatever the interval is: every named month that has the range runs, nothing runs
+    /// outside of it, and no date is listed that never comes
+    /// </summary>
+    private static IEnumerable<string> CheckRange(AskedPhrase asked, RealRuns runs, string cron)
+    {
+        var skipped = asked.NamedMonthsInRange.Except(runs.Dates.Select(date => date.Month)).ToList();
+        if (skipped.Count > 0)
+        {
+            yield return $"never runs in month {string.Join(" and ", skipped)}";
+        }
+
+        if (asked.HasRangeEveryYear && !runs.Dates.All(asked.IsInRange))
+        {
+            yield return "runs outside the range";
+        }
+
+        // The whole range can be written as it was asked, and then ends with a shorter month
+        var fields = cron.Split(' ')[^3..];
+        var listed = fields[0].Split(',').Where(part => part.All(char.IsAsciiDigit)).Select(int.Parse).ToList();
+        var longest = runs.Dates.Select(date => date.Month).Distinct().Max(month => DateTime.DaysInMonth(2028, month));
+        var isWholeRange = asked.Weekdays is null && (asked.Days <= 1 || asked.Unit is "month" or "year");
+        if (!isWholeRange && listed.Any(date => date > longest))
+        {
+            yield return $"lists day {listed.Max()}, which never comes";
+        }
     }
 
     private static IEnumerable<string> CompareRate(
@@ -285,19 +336,34 @@ public class RelaxedSweepTests
     [Test]
     public void EveryException_IsNeeded()
     {
-        var phrases = (from interval in Intervals
-            from clauses in (from first in Clauses from second in Clauses select new[] { first, second }).Concat(Triples)
-            let phrase = Join(interval, clauses)
-            where Parse(phrase) is not null
-            from dialect in Dialects
-            select (Text: phrase, Asked: AskedPhrase.Read(interval, clauses), Dialect: dialect)).ToList();
-        foreach (var exception in RelaxedException.All)
+        ConcurrentDictionary<RelaxedException, string> needed = [];
+        Parallel.ForEach(Intervals, interval => FindNeededExceptions(interval, needed));
+
+        Assert.That(RelaxedException.All.Except(needed.Keys).Select(exception => exception.Reason), Is.Empty);
+    }
+
+    /// <summary>
+    /// Adds the exceptions that are the only one for some phrase, and without which it fails. Stops when all are found.
+    /// </summary>
+    private static void FindNeededExceptions(string interval, ConcurrentDictionary<RelaxedException, string> needed)
+    {
+        foreach (var clauses in CombinationsOf(interval).TakeWhile(_ => needed.Count < RelaxedException.All.Count))
         {
-            var isNeeded = phrases.Any(phrase =>
-                exception.Applies(phrase.Asked, phrase.Dialect) &&
-                RelaxedException.All.Count(other => other.Applies(phrase.Asked, phrase.Dialect)) == 1 &&
-                CompareRate(phrase.Asked, RealRuns.Of(Relaxing.Cron(phrase.Text, phrase.Dialect), phrase.Dialect), phrase.Dialect, []).Any());
-            Assert.That(isNeeded, Is.True, exception.Reason);
+            var phrase = Join(interval, clauses);
+            if (Parse(phrase) is null)
+            {
+                continue;
+            }
+
+            var asked = AskedPhrase.Read(interval, clauses);
+            foreach (var dialect in Dialects)
+            {
+                if (RelaxedException.All.Where(exception => exception.Applies(asked, dialect)).ToList() is [var only] && !needed.ContainsKey(only) &&
+                    CompareRate(asked, RealRuns.Of(Relaxing.Cron(phrase, dialect), dialect), dialect, []).Any())
+                {
+                    needed.TryAdd(only, phrase);
+                }
+            }
         }
     }
 
@@ -307,8 +373,16 @@ public class RelaxedSweepTests
         var runs = engine.Next(cron, DateTimeZone.Utc, From.InUtc().ToInstant(), 12);
         Assert.That(runs, Is.EqualTo(ModelFireTimes.Next(schedule, From, 12)), context);
 
-        // The first Friday of January can be up to 53 weeks after the last one
-        Assert.That(runs[0], Is.LessThan(From.PlusWeeks(53).PlusDays(1)), context);
+        // The first Friday of January can be up to 53 weeks after the last one. Dates that are more than a week apart can
+        // have the weekday at their start in one year and at their end in the next: January 1, 2027 and January 31, 2028.
+        var apart = 0;
+        if (schedule.Day is WeekdaysOnDates { Dates: var dates } && schedule.Months.Values(1, 12) is { Count: < 12 } months)
+        {
+            var days = dates.Days.Values(1, 31);
+            apart = Math.Max(0, (months[^1] - months[0]) * 31 + days[^1] - days[0] - 6);
+        }
+
+        Assert.That(runs[0], Is.LessThan(From.PlusWeeks(53).PlusDays(1 + apart)), context);
     }
 
     private static IEnumerable<TestCaseData> IntervalsUpTo1000() =>

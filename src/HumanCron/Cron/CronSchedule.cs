@@ -55,11 +55,20 @@ internal sealed record CronSchedule(
     public IEnumerable<DateOnly> FireDates(int firstYear, int lastYear)
     {
         var months = Months.Values(1, 12);
+
+        // The days only depend on how long a month is and on which weekday it starts, so at most 28 months differ
+        Dictionary<(int Length, DayOfWeek First), IReadOnlyList<int>> known = [];
         for (var year = Math.Max(firstYear, Year ?? firstYear); year <= Math.Min(lastYear, Year ?? lastYear); year++)
         {
             foreach (var month in months)
             {
-                foreach (var day in Day.DaysIn(year, month))
+                var kind = (DateTime.DaysInMonth(year, month), new DateOnly(year, month, 1).DayOfWeek);
+                if (!known.TryGetValue(kind, out var days))
+                {
+                    known[kind] = days = Day.DaysIn(year, month);
+                }
+
+                foreach (var day in days)
                 {
                     yield return new DateOnly(year, month, day);
                 }

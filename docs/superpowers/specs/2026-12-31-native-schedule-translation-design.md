@@ -119,6 +119,10 @@ the schedule that will run, never against the wording, in both modes.
 On a tie, the schedule that runs less often wins. The result depends only on the phrase, the target and
 the time zones, never on the date of the conversion beyond today's zone difference.
 
+For a range of days this is measured on real dates. A schedule that skips a month or year the phrase can reach, or runs
+outside the range, is never the result, unless no day of the range ever occurs. Exactly what a phrase says stays, also when
+it skips months: every 24 days from the 31st are the 31st.
+
 | Situation | Relaxed result |
 | --- | --- |
 | Day 29, 30 or 31, or a date that never occurs (`february 30`) | last day of the month, or the 28th where the target has no last day or cannot combine it with other days. Quartz can (`15,L`), Hangfire cannot |

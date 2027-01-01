@@ -312,6 +312,46 @@ public class ScheduleRelaxerTests
     [TestCase("every 2 weeks between the 30th and 31st", "0 0 30 * *", "0 0 30 * *")]
     public void LongIntervalInAShortRange_RunsAsOftenAsTheWeekday(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
 
+    /// <summary>
+    /// A range that wraps from the 29th to 31st has dates that some months lack. Every named month still runs, and only inside
+    /// the range.
+    /// </summary>
+    [TestCase("every 36 hours on monday between the 31st and 5th in january,february", "0 0 1 1,2 *", "0 0 1-5,31 1,2 1")]
+    [TestCase("every 14 days on monday,friday between the 31st and 2nd in january,april", "0 0 1 1,4 *", "0 0 1 1,4 *")]
+    [TestCase("every 14 days on monday,friday between the 31st and 2nd in april", "0 0 1 4 *", "0 0 1 4 *")]
+    [TestCase("every 5 days on weekdays between the 25th and 5th in february", "0 0 3,25 2 *", "0 0 1-3,25-28 2 1,2")]
+    [TestCase("every 3 days between the 31st and 2nd in april", "0 0 1 4 *", "0 0 1 4 *")]
+    [TestCase("every 4 weeks between the 31st and 5th", "0 0 1 * *", "0 0 1 * *")]
+    [TestCase("every 2 weeks on weekdays between the 30th and 3rd in february", "0 0 1,2 2 *", "0 0 1-3 2 1-5")]
+    public void RangeAcrossTheEndOfAMonth_RunsInEveryNamedMonth(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
+
+    /// <summary>
+    /// January 2027 has no Monday from the 1st to the 3rd, so there is no rate to compare with
+    /// </summary>
+    [Test]
+    public void WeekdayThatTheOnlyYearDoesNotHave_IsADate() =>
+        Assert.That(
+            Relaxing.Cron("every monday between the 1st and 3rd in january in year 2027", CronDialect.Quartz), Is.EqualTo("0 0 0 1 1 ? 2027"));
+
+    /// <summary>
+    /// February never has the range, so the last day of the month is outside of it. Both the range and the interval are named.
+    /// </summary>
+    [Test]
+    public void RangeThatNeverOccurs_NamesTheIntervalToo() =>
+        Assert.That(
+            string.Join(' ', Relaxing.Messages("every 2 days on monday between the 30th and 31st in february", CronDialect.Unix)),
+            Does.Contain("cannot run every 2 days").And.Contain("There is no 30th in February"));
+
+    /// <summary>
+    /// Dates in place of weekdays run as often as asked, and stay spread over the range
+    /// </summary>
+    [TestCase("every monday between the 1st and 31st", "0 0 1,8,15,22 * *")]
+    [TestCase("every weekday between the 10th and 12th", "0 0 10,11 * *")]
+    [TestCase("every 24 days on weekdays between the 10th and 12th", "0 0 10 * *")]
+    [TestCase("every 36 hours on monday,friday between the 1st and 31st", "0 0 1,8,15,22 * *")]
+    public void DatesInsteadOfWeekdays_RunAsOftenAsAsked(string phrase, string unix) =>
+        Assert.That(Relaxing.Cron(phrase, CronDialect.Unix), Is.EqualTo(unix));
+
     [Test]
     public void EachMonth_IsNotAddedToTheUsersWords() =>
         Assert.That(string.Join(' ', Relaxing.Messages("every 3 days on weekdays between the 1st and 31st", CronDialect.Unix)), Does.Not.Contain("31st of each month"));

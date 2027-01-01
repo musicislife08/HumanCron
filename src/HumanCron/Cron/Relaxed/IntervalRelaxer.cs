@@ -15,6 +15,9 @@ internal static class IntervalRelaxer
 {
     private const int LongestMonth = 31;
 
+    /// <summary>A step through all days may run this many times as often, otherwise it stops earlier</summary>
+    private const double LargestFullStepRatio = 1.2;
+
     public static readonly ScheduleSpec Monthly = Every(1, IntervalUnit.Months);
 
     private static readonly IReadOnlyList<ScheduleSpec> MonthsAndYears =
@@ -31,15 +34,16 @@ internal static class IntervalRelaxer
             return ToMinutes(draft with { Spec = spec }).Because(Refuse(asked, dialect));
         }
 
-        if (CompileRules.IsEven(spec) && !SkipsChosenValues(spec) && !ChangesInDayRange(spec, dialect))
+        var largest = IntervalUnits.InLargestUnit(draft.Spec);
+        if (DayRangeRelaxer.ChangesInterval(spec))
         {
-            return draft with { Spec = spec };
+            var inRange = DayRangeRelaxer.Relax(draft with { Spec = largest }, dialect);
+            return KeepsIntervalInRange(largest, inRange) ? inRange : inRange.Because(Refuse(asked, dialect));
         }
 
-        var largest = IntervalUnits.InLargestUnit(draft.Spec);
-        if (largest is { Unit: IntervalUnit.Weeks, Interval: 1, DayStart: not null } && DayRuleReader.OfWeek(largest).Count > 0)
+        if (CompileRules.IsEven(spec) && !SkipsChosenValues(spec))
         {
-            return draft with { Spec = largest with { DayStep = null } }; // every Monday of the range
+            return draft with { Spec = spec };
         }
 
         var relaxed = Relax(draft with { Spec = largest }, dialect);
@@ -120,7 +124,6 @@ internal static class IntervalRelaxer
                 draft with { Spec = WithinTheDay(spec) },
             IntervalUnit.Months => draft with { Spec = FitsAsStep(spec, 12, 0) ? spec : spec with { Interval = 1, Unit = IntervalUnit.Years } },
             IntervalUnit.Years => draft with { Spec = spec with { Interval = 1 } },
-            _ when spec.DayStart.HasValue => DayRangeRelaxer.Relax(draft, dialect),
             _ when DayRuleReader.OfMonth(spec).Count > 0 => draft with { Spec = spec with { Interval = 1, Unit = IntervalUnit.Days } },
             _ when DayRuleReader.OfWeek(spec) is [var weekdays] => OnWeekdays(draft, weekdays.Days, dialect),
             IntervalUnit.Weeks => InWeeks(draft, spec.Interval),
@@ -240,8 +243,22 @@ internal static class IntervalRelaxer
                 var distance = days * 7 / weekdays.Count;
                 return DayStep(distance) is null
                     ? draft with { Spec = InMonths(daily, distance) }
-                    : draft with { Spec = daily, Day = DayRangeRelaxer.Spread(DayRangeRelaxer.WholeMonth, distance) };
+                    : draft with { Spec = daily, Day = Spread(distance) };
         }
+    }
+
+    /// <summary>
+    /// Evenly spaced dates of the whole month, at least one
+    /// </summary>
+    /// <param name="distance">The days between two runs, which need not be whole</param>
+    private static DaysOfMonth Spread(double distance)
+    {
+        var step = new Step(1, null, NearestWhole(distance));
+        var all = step.Values(1, LongestMonth);
+        var asked = Math.Max(1, LongestMonth / distance);
+        return IntervalAdvice.Ratio(all.Count, asked) > LargestFullStepRatio
+            ? new DaysOfMonth(new ValueList(all.Take(NearestWhole(asked)).ToList()))
+            : new DaysOfMonth(step);
     }
 
     private static Draft InWeeksOnWeekdays(Draft draft, int interval, IReadOnlyList<DayOfWeek> weekdays, CronDialect dialect)
@@ -267,25 +284,24 @@ internal static class IntervalRelaxer
     }
 
     /// <summary>
-    /// A week has to start on a weekday, which a range alone does not name. Some combinations of days with a weekday
-    /// also change, because only whole weeks and short steps keep the weekday.
+    /// Whether days in a range are exactly those of the interval: every Monday of the range, or every 2 days from its first
+    /// day on when they are a Monday. A week has to start on a weekday, which a range alone does not name.
     /// </summary>
-    private static bool ChangesInDayRange(ScheduleSpec spec, CronDialect dialect)
+    private static bool KeepsIntervalInRange(ScheduleSpec spec, Draft relaxed)
     {
-        if (spec is not { DayStart: not null, Unit: IntervalUnit.Days or IntervalUnit.Weeks })
+        if (DayRuleReader.OfWeek(spec).Count == 0 || spec.Unit is not (IntervalUnit.Days or IntervalUnit.Weeks))
         {
             return false;
         }
 
-        var hasWeekday = DayRuleReader.OfWeek(spec).Count > 0;
-        return spec.Unit == IntervalUnit.Weeks
-            ? spec.Interval > 1 || !hasWeekday
-            : hasWeekday && spec.Interval > 1 &&
-              (!dialect.BothDayFieldsMatch || spec.Interval % 7 == 0 || DayRuleReader.OfMonth(spec)[0].DaysIn(2027, 1).Count == 1 ||
-               DayRelaxer.MissesAYear(CronScheduleBuilder.Build(spec) with
-               {
-                   Day = new WeekdaysOnDates((DaysOfMonth)DayRuleReader.OfMonth(spec)[0], DayRuleReader.OfWeek(spec)[0].Days)
-               }));
+        // Another day instead of Monday has its own message
+        if (spec.Unit == IntervalUnit.Weeks)
+        {
+            return spec.Interval == 1;
+        }
+
+        var exact = CronScheduleBuilder.Build(spec) with { Day = DayRangeCandidates.EveryFew(spec, spec.Interval) };
+        return !DayRelaxer.MissesAYear(exact) && exact.HasSameFireTimes(relaxed.Build());
     }
 
     /// <summary>

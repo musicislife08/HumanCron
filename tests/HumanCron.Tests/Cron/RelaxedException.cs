@@ -31,7 +31,7 @@ internal sealed record RelaxedException(string Reason, Func<AskedPhrase, CronDia
         new("a moment after which nothing may run has no run at all, so the whole hour runs",
             (phrase, _) => phrase.RunsPerDate() == 0) { ChangesTimes = true },
         new("a date that never occurs is the last day of its month",
-            (phrase, _) => phrase.Says("on february 30")) { DatesPerYear = (_, _) => 1 },
+            (phrase, _) => phrase.Says("on february 30") || (phrase.HasRange && !phrase.HasRangeEveryYear)) { DatesPerYear = (_, _) => 1 },
         new("a date runs on that date only, however long the interval is",
             (phrase, _) => phrase.Says("on january 1st") && phrase.Days > 1) { DatesPerYear = (_, _) => 1 },
         new("months without the 31st run on their last day",
@@ -48,18 +48,15 @@ internal sealed record RelaxedException(string Reason, Func<AskedPhrase, CronDia
                            (phrase.Months is not null || phrase.Days > 300 || (phrase.Unit == "month" && phrase.Count > 1)))
         {
             DatesPerYear = (phrase, dialect) => phrase.Unit is "hour" or "day" && phrase.Days > 1 && phrase.Days % 7 > 0.001
-                ? phrase.DatesPerYearInShortRange(dialect)
-                : phrase.DatesPerYearOrReplaced(
-                    dialect.BothDayFieldsMatch ? date => phrase.Clauses.All(clause =>
-                        (clause.Date?.Invoke(date) ?? true) && (clause.Weekdays?.Contains(date.DayOfWeek) ?? true)) : null,
-                    dialect.BothDayFieldsMatch ? 1 : Math.Max(1, phrase.RangeLength * phrase.Weekdays!.Length / 7d))
+                ? phrase.DatesPerYearInSteps(dialect)
+                : phrase.DatesPerYearOnWeekdays(dialect)
         },
-        new("skipping days of a range can miss the weekday for a year or a month, so it runs at least once in each named month",
+        new("skipping days of a range can miss the weekday for a year or a month, so it runs at least once in each named month that has the range",
             (phrase, dialect) => phrase is { HasRange: true, Weekdays: not null, Months: not null, Unit: "hour" or "day", Days: > 1 } &&
                            phrase.Days % 7 > 0.001 && phrase.Dates() is var dates &&
                            (dates.Select(date => date.Year).Distinct().Count() < 28 ||
-                            (!dialect.BothDayFieldsMatch && dates.Count / 28d < phrase.Months.Length)))
-            { DatesPerYear = (phrase, _) => Math.Max(phrase.Months!.Length, phrase.Dates().Count / 28d) },
+                            (!dialect.BothDayFieldsMatch && dates.Count / 28d < phrase.MonthsPerYear)))
+            { DatesPerYear = (phrase, dialect) => phrase.DatesPerYearInSteps(dialect) },
         new("several years are every year",
             (phrase, _) => phrase.Days > 550)
         {
@@ -69,13 +66,15 @@ internal sealed record RelaxedException(string Reason, Func<AskedPhrase, CronDia
         },
         new("an interval of days or weeks runs at least once in each named month",
             (phrase, _) => phrase.Unit is "hour" or "day" or "week" && phrase.Months is not null && phrase.Days > 31)
-            { DatesPerYear = (phrase, _) => phrase.Months!.Length * (phrase.Days % 7 < 0.001 ? phrase.Weekdays?.Length ?? 1 : 1) },
+            { DatesPerYear = (phrase, _) => phrase.MonthsPerYear * (phrase.Days % 7 < 0.001 ? phrase.Weekdays?.Length ?? 1 : 1) },
         new("an interval of about a month or more keeps its weekday, so 24 days on Monday are the first Monday of every month",
             (phrase, _) => phrase.Days >= 24 && phrase.Unit is "hour" or "day" && phrase.Weekdays is not null && !phrase.HasDate)
             { DatesPerYear = (phrase, dialect) => phrase.DatesPerYearByInterval(dialect) },
         new("the interval is relaxed first and then runs in the range, at least once in each of its months",
             (phrase, _) => phrase.HasRange && phrase.Unit is "hour" or "day" or "week" && phrase.Days > 1 &&
                            (phrase.Unit == "week" || Math.Round(phrase.Days) >= phrase.RangeLength) &&
+                           // every 24 days of the range is its first day, where every year has that one
+                           (phrase.Unit == "week" || phrase.Days % 1 > 0.001 || phrase.Weekdays is not null || !phrase.StepRunsEveryYear) &&
                            // every Monday of the range is what it says
                            !(Math.Abs(phrase.Days - 7) < 0.001 && phrase.Weekdays is not null))
             { DatesPerYear = (phrase, dialect) => phrase.DatesPerYearByInterval(dialect) },
