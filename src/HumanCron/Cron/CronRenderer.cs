@@ -46,7 +46,7 @@ internal static class CronRenderer
             return $"{dialect.Name} cannot use seconds. It can only start a job on the full minute.";
         }
 
-        if (!dialect.HasSpecialDays && SpecialDay(schedule.Day, dialect) is { } day)
+        if (UnsupportedDay(schedule.Day, dialect) is { } day)
         {
             var weekdays = dialect.HasNthWeekday ? "every Friday or the 1st Friday of the month" : "every Friday";
             return $"{dialect.Name} cannot run on {day}. It only knows dates, such as the 15th, and weekdays, such as {weekdays}.";
@@ -60,10 +60,13 @@ internal static class CronRenderer
     private static bool RunsOnTheFullMinute(CronSchedule schedule) => schedule.Seconds.Values(0, 59) is [0];
 
     /// <summary>
-    /// The name of a day that needs L, W or #, or null when dates and weekdays are enough
+    /// The name of a day that this scheduler has no text for, or null when it has one
     /// </summary>
-    private static string? SpecialDay(DayRule rule, CronDialect dialect) => rule switch
+    public static string? UnsupportedDay(DayRule rule, CronDialect dialect) => rule switch
     {
+        WeekdaysInWeeks when !dialect.BothDayFieldsMatch => "a weekday in some weeks of the month",
+        DaysAndLastDay when !dialect.LastDayInList => "the last day of the month together with other days",
+        _ when dialect.HasSpecialDays => null,
         LastDay { DaysBefore: 0 } => "the last day of the month",
         LastDay last => $"the {PhraseText.Ordinal(last.DaysBefore + 1)} to last day of the month",
         LastWeekday => "the last weekday of the month",
@@ -93,6 +96,8 @@ internal static class CronRenderer
         DaysOfMonth days => Field(days.Days, 1, 31),
         LastDay { DaysBefore: 0 } => "L",
         LastDay last => $"L-{last.DaysBefore}",
+        DaysAndLastDay days => $"{CronFormatHelpers.CompactList(days.Days)},L",
+        WeekdaysInWeeks weeks => CronFormatHelpers.CompactList(weeks.DaysOfMonth),
         LastWeekday => "LW",
         NearestWeekday nearest => $"{nearest.Day}W",
         // The 2nd Monday is the Monday between the 8th and the 14th
@@ -104,6 +109,7 @@ internal static class CronRenderer
     private static string DayOfWeek(DayRule rule, CronDialect dialect) => rule switch
     {
         DaysOfWeek weekdays => WeekdayList(weekdays.Days, dialect),
+        WeekdaysInWeeks weeks => WeekdayList(weeks.Days, dialect),
         NthWeekday nth => Weekday(nth.Day, dialect) + (dialect.HasSpecialDays ? $"#{nth.Nth}" : ""),
         LastDayOfWeek last => $"{Weekday(last.Day, dialect)}L",
         _ => Unused(dialect)

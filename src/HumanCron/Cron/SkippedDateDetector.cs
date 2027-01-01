@@ -3,7 +3,6 @@ using HumanCron.Models;
 using HumanCron.Utilities;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 
 namespace HumanCron.Cron;
@@ -41,7 +40,7 @@ internal static class SkippedDateDetector
     private static string? DescribeSkipped(IEnumerable<string?> missing)
     {
         var parts = missing.OfType<string>().ToList();
-        return parts.Count == 0 ? null : $"There is {JoinWithAnd(parts)}. Those runs are skipped.";
+        return parts.Count == 0 ? null : $"There is {PhraseText.JoinWithAnd(parts)}. Those runs are skipped.";
     }
 
     /// <summary>
@@ -57,11 +56,11 @@ internal static class SkippedDateDetector
         // Without a year, a common year shows every month that can be too short.
         var months = schedule.Months.Values(1, 12)
             .Where(month => DateTime.DaysInMonth(schedule.Year ?? 2027, month) < day)
-            .Select(MonthName)
+            .Select(PhraseText.MonthName)
             .ToList();
         var exception = day == 29 && schedule.Year is null ? ", except in leap years" : "";
 
-        return months.Count == 0 ? null : $"no {name} in {JoinWithAnd(months)}{exception}";
+        return months.Count == 0 ? null : $"no {name} in {PhraseText.JoinWithAnd(months)}{exception}";
     }
 
     /// <summary>
@@ -79,7 +78,7 @@ internal static class SkippedDateDetector
         var leapDay = day == 29
             ? reached.Any(month => month.Month == 2 && Length(month) == 29) ? ", except in leap years" : " in the years this runs"
             : "";
-        return $"no {name} in {JoinWithAnd(missing.Select(month => month.Month).Distinct().Order().Select(MonthName).ToList())}{leapDay}";
+        return $"no {name} in {PhraseText.JoinWithAnd(missing.Select(month => month.Month).Distinct().Order().Select(PhraseText.MonthName).ToList())}{leapDay}";
 
         static int Length(DateOnly month) => DateTime.DaysInMonth(month.Year, month.Month);
     }
@@ -95,12 +94,7 @@ internal static class SkippedDateDetector
 
         var name = $"{PhraseText.Ordinal(nth.Nth)} {nth.Day}";
         return months.Count == 1
-            ? $"{MonthName(months[0])} does not have a {name} every year. Years without one are skipped."
+            ? $"{PhraseText.MonthName(months[0])} does not have a {name} every year. Years without one are skipped."
             : $"Not every month has a {name}. Months without one are skipped.";
     }
-
-    private static string MonthName(int month) => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month);
-
-    private static string JoinWithAnd(IReadOnlyList<string> parts) =>
-        parts.Count == 1 ? parts[0] : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
 }

@@ -121,16 +121,22 @@ the time zones, never on the date of the conversion beyond today's zone differen
 
 | Situation | Relaxed result |
 | --- | --- |
-| Day 29, 30 or 31, or a date that never occurs (`february 30`) | last day of the month, or the 28th where the target has no last day or cannot combine it with other days |
+| Day 29, 30 or 31, or a date that never occurs (`february 30`) | last day of the month, or the 28th where the target has no last day or cannot combine it with other days. Quartz can (`15,L`), Hangfire cannot |
 | Uneven interval that fits the field | the target's own step: `*/2` days, `*/45` minutes |
 | The same, but the step would run more than 1.5 times as often as asked (`every 59 minutes`) | once per next larger unit: every hour |
 | Interval larger than the field (`every 90 minutes`) | the nearest interval in the next larger unit: every 2 hours |
+| Interval that is a whole larger unit (`every 7 days`, `every 14 days`) | that unit: weekly on Sunday, or like `every 2 weeks` |
+| Uneven interval with a weekday, month, window or time | the same, and the other parts stay: `every 90 minutes between 9am and 5pm` is every 2 hours in that window |
 | `every 2 weeks`, `every 3 weeks` with weekdays | weekdays 1 and 3, or 1 and 4, of the month; on Unix, days 1 and 15, or 1 and 22 |
 | `every 2 weeks`, `every 3 weeks` without weekdays | days 1 and 15, or 1 and 22 |
 | `every 4 weeks` | monthly; longer gaps use the nearest number of months that divides 12 |
 | Several years | every year |
 | A year limit the target lacks | the same schedule every year |
-| Seconds on Unix | every minute, or the nearest number of minutes |
+| Seconds on Unix | every minute, or the nearest whole number of minutes |
+| A day of the month together with a weekday (`every month on 15 on monday`) | the day of the month |
+| `every year on monday`, `every month in january` | the first Monday of January, January 1 |
+| `every year on last day` and other "last" days without a month | December |
+| `every 3 months on april 10` | every April 10 |
 | `every month on monday`, `every month on weekdays` | the first Monday, the first weekday; the 1st on Unix |
 | Nth weekday on Unix | the first day it can fall on: 1, 8, 15, 22; the 28th for the 5th and last |
 | Last weekday of the month on NCrontab (`last monday`) | the 4th |

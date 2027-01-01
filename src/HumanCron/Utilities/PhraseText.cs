@@ -17,6 +17,17 @@ internal static class PhraseText
         CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month).ToLowerInvariant();
 
     /// <summary>
+    /// "January", for sentences
+    /// </summary>
+    public static string MonthName(int month) => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month);
+
+    /// <summary>
+    /// "January", "January and April", "January, April and July"
+    /// </summary>
+    public static string JoinWithAnd(IReadOnlyList<string> parts) =>
+        parts.Count == 1 ? parts[0] : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
+
+    /// <summary>
     /// "january-march,july,october". Three or more months in a row become a range.
     /// </summary>
     public static string MonthList(IReadOnlyList<int> months) =>

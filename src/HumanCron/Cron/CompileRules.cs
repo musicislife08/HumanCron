@@ -299,7 +299,10 @@ internal static class CompileRules
             : null;
     }
 
-    private static ScheduleSpec WithoutWeekdays(ScheduleSpec spec) => spec with
+    /// <summary>
+    /// The schedule without plain weekdays such as "on monday" or "on weekdays"
+    /// </summary>
+    public static ScheduleSpec WithoutWeekdays(ScheduleSpec spec) => spec with
     {
         DayOfWeek = null, DayPattern = null, DayOfWeekList = null, DayOfWeekStart = null, DayOfWeekEnd = null
     };

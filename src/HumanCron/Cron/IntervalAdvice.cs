@@ -20,13 +20,13 @@ internal static class IntervalAdvice
     private const double DaysPerYear = 365.2425;
 
     /// <summary>A step that restarts may run this many times as often as asked, otherwise it is misleading</summary>
-    private const double LargestStepRatio = 1.5;
+    public const double LargestStepRatio = 1.5;
 
     /// <summary>A different interval further away than this is not what anyone meant</summary>
     private const double LargestIntervalRatio = 2;
 
     /// <summary>Every interval cron can run exactly</summary>
-    private static readonly IReadOnlyList<ScheduleSpec> EvenIntervals =
+    public static readonly IReadOnlyList<ScheduleSpec> EvenIntervals =
         (from unit in Enum.GetValues<IntervalUnit>()
             from interval in Enumerable.Range(1, 30)
             let spec = new ScheduleSpec { Interval = interval, Unit = unit, TimeZone = DateTimeZone.Utc }
@@ -79,7 +79,10 @@ internal static class IntervalAdvice
         };
     }
 
-    private static string Reason(IntervalUnit unit) => unit switch
+    /// <summary>
+    /// Why cron cannot run an uneven interval of this unit, to follow "because"
+    /// </summary>
+    public static string Reason(IntervalUnit unit) => unit switch
     {
         IntervalUnit.Seconds => "it starts counting again each minute",
         IntervalUnit.Minutes => "it starts counting again each hour",
@@ -182,17 +185,17 @@ internal static class IntervalAdvice
     }
 
     /// <summary>
-    /// The candidate with the smallest ratio to the interval. On a tie the one that runs less often.
+    /// The closest candidate, when it is close enough to be what someone meant
     /// </summary>
     private static IReadOnlyList<ScheduleSpec> ClosestInterval(ScheduleSpec spec, IEnumerable<ScheduleSpec> candidates)
     {
-        var closest = candidates.OrderBy(even => Ratio(spec, even)).ThenByDescending(Days).First();
+        var closest = FindClosest(Days(spec), candidates);
         var alternative = IntervalUnits.WithInterval(spec, closest.Interval, closest.Unit);
 
         // "every month between the 1st and 7th" runs every day of the range, not once a month
         var runsOnEachDay = spec.Unit < IntervalUnit.Months && closest.Unit >= IntervalUnit.Months && DayRuleReader.OfMonth(spec).Count > 0;
 
-        return Ratio(spec, closest) <= LargestIntervalRatio && !HasRoomForOneRun(alternative) && !runsOnEachDay ? [alternative] : [];
+        return Ratio(Days(spec), Days(closest)) <= LargestIntervalRatio && !HasRoomForOneRun(alternative) && !runsOnEachDay ? [alternative] : [];
     }
 
     /// <summary>
@@ -201,10 +204,21 @@ internal static class IntervalAdvice
     private static bool HasRoomForOneRun(ScheduleSpec spec) =>
         spec is { HourStep: { } step, HourStart: { } start, HourEnd: { } end } && RangeValues.Expand(start, end, step, 24).Count == 1;
 
-    private static double Ratio(ScheduleSpec first, ScheduleSpec second) =>
-        Math.Max(Days(first), Days(second)) / Math.Min(Days(first), Days(second));
+    /// <summary>
+    /// The interval with the smallest ratio to a number of days. On a tie the one that runs less often.
+    /// </summary>
+    public static ScheduleSpec FindClosest(double days, IEnumerable<ScheduleSpec> candidates) =>
+        candidates.OrderBy(candidate => Ratio(days, Days(candidate))).ThenByDescending(Days).First();
 
-    private static double Days(ScheduleSpec spec) => spec.Interval * spec.Unit switch
+    /// <summary>
+    /// How many times larger the larger of two numbers is
+    /// </summary>
+    public static double Ratio(double first, double second) => Math.Max(first, second) / Math.Min(first, second);
+
+    /// <summary>
+    /// The length of the interval in days
+    /// </summary>
+    public static double Days(ScheduleSpec spec) => spec.Interval * spec.Unit switch
     {
         IntervalUnit.Seconds => 1 / 86400d,
         IntervalUnit.Minutes => 1 / 1440d,

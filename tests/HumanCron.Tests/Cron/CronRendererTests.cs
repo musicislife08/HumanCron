@@ -86,7 +86,8 @@ public class CronRendererTests
         DayRule[] rules =
         [
             new EveryDay(), new DaysOfMonth(new ValueList([1])), new DaysOfWeek([DayOfWeek.Monday]), new LastDay(0), new LastDayOfWeek(DayOfWeek.Monday),
-            new LastWeekday(), new NearestWeekday(15), new NthWeekday(DayOfWeek.Monday, 2)
+            new LastWeekday(), new NearestWeekday(15), new NthWeekday(DayOfWeek.Monday, 2),
+            new WeekdaysInWeeks([1, 3], [DayOfWeek.Monday]), new DaysAndLastDay([15])
         ];
         var known = typeof(DayRule).Assembly.GetTypes().Where(type => type.IsSubclassOf(typeof(DayRule)));
         Assert.That(rules.Select(rule => rule.GetType()), Is.EquivalentTo(known), "a day rule without a test");

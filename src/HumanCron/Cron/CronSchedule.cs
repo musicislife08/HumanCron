@@ -24,6 +24,11 @@ internal sealed record CronSchedule(
     private const int LastSampleYear = 2027;
 
     /// <summary>
+    /// How many years <see cref="SampleDates"/> covers when the schedule has no year
+    /// </summary>
+    public const int SampleYears = LastSampleYear - FirstSampleYear + 1;
+
+    /// <summary>
     /// Whether both schedules always run at the same moments, however they are written: "*/30" and "0,30",
     /// or the last day in january and january 31
     /// </summary>
