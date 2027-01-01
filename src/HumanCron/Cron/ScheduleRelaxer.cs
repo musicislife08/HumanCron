@@ -37,7 +37,7 @@ internal static class ScheduleRelaxer
         var years = withoutYear.Problems.Count;
         string?[] problems =
         [
-            .. draft.Problems.Take(years), ClauseRelaxer.DescribeWeekdayInRange(spec, day.Rule, dialect), .. draft.Problems.Skip(years), window.Problem, day.Problem
+            .. draft.Problems.Take(years), ClauseRelaxer.DescribeWeekdayInRange(spec, schedule, dialect), .. draft.Problems.Skip(years), window.Problem, day.Problem
         ];
 
         return new RelaxedSchedule(schedule, problems.OfType<string>()

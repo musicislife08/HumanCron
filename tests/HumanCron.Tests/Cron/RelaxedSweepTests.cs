@@ -32,32 +32,42 @@ public class RelaxedSweepTests
     /// </summary>
     private static readonly string[] Clauses = [.. PhraseCombinations.Clauses, "between the 10th and 12th", "between the 30th and 31st"];
 
+    private static readonly string[] Intervals = [.. PhraseCombinations.Intervals, "every 3 days"];
+
+    /// <summary>
+    /// A weekday, a range of days and months together: only three clauses show a weekday that is missing in some years
+    /// </summary>
+    private static readonly string[][] Triples =
+    [
+        .. from weekday in new[] { "on monday", "on monday,friday", "on weekdays" }
+        from range in new[] { "between the 1st and 7th", "between the 25th and 5th", "between the 10th and 12th", "between the 30th and 31st" }
+        from months in new[] { "in january", "in january,april", "between june and august" }
+        select new[] { weekday, range, months }
+    ];
+
     private static ScheduleSpec? Parse(string phrase) =>
         new NaturalLanguageParser().Parse(phrase, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc, Mode = TranslationMode.Relaxed })
             is ParseResult<ScheduleSpec>.Success(var spec)
             ? spec
             : null;
 
-    [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
+    [TestCaseSource(nameof(Intervals))]
     public void EveryCombination_Runs(string interval)
     {
-        Check(Clauses.SelectMany(first => Clauses.Select(second => string.Join(' ', new[] { interval, first, second }.Where(part => part != "")))));
+        var combinations = (from first in Clauses from second in Clauses select new[] { first, second }).Concat(Triples).ToList();
+        Check(combinations.Select(clauses => Join(interval, clauses)));
 
-        List<string> faults = [];
-        foreach (var first in Clauses)
-        {
-            foreach (var second in Clauses)
-            {
-                var phrase = string.Join(' ', new[] { interval, first, second }.Where(part => part != ""));
-                if (Parse(phrase) is not null)
-                {
-                    faults.AddRange(Dialects.SelectMany(dialect => CompareWithTheWords(phrase, AskedPhrase.Read(interval, first, second), dialect)));
-                }
-            }
-        }
-
+        var faults = (from clauses in combinations
+            let phrase = Join(interval, clauses)
+            where Parse(phrase) is not null
+            from dialect in Dialects
+            from fault in CompareWithTheWords(phrase, AskedPhrase.Read(interval, clauses), dialect)
+            select fault).ToList();
         Assert.That(faults, Is.Empty, $"{faults.Count} faults");
     }
+
+    private static string Join(string interval, string[] clauses) =>
+        string.Join(' ', clauses.Prepend(interval).Where(part => part != ""));
 
     [Test]
     public void EveryRow_Runs() => Check(RowPhrases);
@@ -165,11 +175,42 @@ public class RelaxedSweepTests
             yield return $"nothing says that \"{asked.Interval}\" changed: {context}";
         }
 
+        if (asked is { HasRange: true, Weekdays: not null } && CheckReading(asked, runs, messages) is { } untrue)
+        {
+            yield return $"{untrue}: {context}";
+        }
+
         var exceptions = RelaxedException.All.Where(exception => exception.Applies(asked, dialect)).ToList();
         foreach (var fault in CompareRate(asked, runs, dialect, exceptions))
         {
             yield return $"{fault}: {context}";
         }
+    }
+
+    /// <summary>
+    /// Compares what a message says about a weekday in a range of days with the calendar
+    /// </summary>
+    private static string? CheckReading(AskedPhrase asked, RealRuns runs, string messages)
+    {
+        var months = runs.Dates.Select(date => date.Month).Distinct().ToList();
+        var days = asked.CountDaysThatAreBoth(months, out var everyYear);
+        var runsOnBoth = runs.Dates.All(date => asked.Clauses.All(clause =>
+            (!clause.IsRange || clause.Date!(date)) && (clause.Weekdays?.Contains(date.DayOfWeek) ?? true)));
+        bool Says(string words) => messages.Contains(words, StringComparison.Ordinal);
+
+        bool?[] claims =
+        [
+            Says("runs on the days that are both") ? runsOnBoth : null,
+            Says("but in some years no day") ? !everyYear && !runsOnBoth : null,
+            Says("but all days that are both would be too often") ? everyYear && !runsOnBoth && days > runs.Dates.Count : null,
+            Says("cannot combine them, so it uses dates only") ? !runsOnBoth : null
+        ];
+        return claims.OfType<bool>().ToList() switch
+        {
+            [true] => null,
+            [false] => "what it says about the weekday and the range is not true",
+            var other => $"says {other.Count} things about the weekday and the range"
+        };
     }
 
     private static IEnumerable<string> CompareRate(
@@ -244,13 +285,12 @@ public class RelaxedSweepTests
     [Test]
     public void EveryException_IsNeeded()
     {
-        var phrases = (from interval in PhraseCombinations.Intervals
-            from first in Clauses
-            from second in Clauses
-            let phrase = string.Join(' ', new[] { interval, first, second }.Where(part => part != ""))
+        var phrases = (from interval in Intervals
+            from clauses in (from first in Clauses from second in Clauses select new[] { first, second }).Concat(Triples)
+            let phrase = Join(interval, clauses)
             where Parse(phrase) is not null
             from dialect in Dialects
-            select (Text: phrase, Asked: AskedPhrase.Read(interval, first, second), Dialect: dialect)).ToList();
+            select (Text: phrase, Asked: AskedPhrase.Read(interval, clauses), Dialect: dialect)).ToList();
         foreach (var exception in RelaxedException.All)
         {
             var isNeeded = phrases.Any(phrase =>

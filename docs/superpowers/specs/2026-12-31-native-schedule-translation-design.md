@@ -134,9 +134,9 @@ the time zones, never on the date of the conversion beyond today's zone differen
 | A year limit the target lacks | the same schedule every year |
 | Seconds on Unix | every minute, or the nearest whole number of minutes |
 | A day of the month, or a list of them, together with a weekday (`every month on 15 on monday`) | the day of the month |
-| A range of days together with a weekday (`every monday between the 1st and 7th`) | those weekdays among those days (`1-7 * 1`), with a warning that says how it was read; on Unix, dates of the range at about the same rate |
+| A range of days together with a weekday (`every monday between the 1st and 7th`) | those weekdays among those days (`1-7 * 1`), with a warning that says how it was read. A weekday that the range has in every year is not lost by skipping days, unless a date comes closer to the asked rate; on Unix, dates of the range at about the same rate |
 | Uneven days with weekdays (`every 2 days on weekdays`) | the interval first, then the weekdays stay: `*/2 * 1-5`. Every 30 days on Monday is the first Monday of every month. On Unix, evenly spread dates at about the asked rate: n days on k weekdays is about every 7n/k days |
-| Weeks, or days longer than the range, with a range of days (`every 4 weeks between the 1st and 7th`) | once in the range in each month, or the nearest number of months. With a weekday, on that weekday where the target can |
+| Weeks, or days longer than the range, with a range of days (`every 4 weeks between the 1st and 7th`) | once in the range in each month, or the nearest number of months. With a weekday, on that weekday where the target can. On Unix, a weekday in a range shorter than a week runs on a date, in fewer months, about as often as the range has the weekday |
 | `every year on monday`, `every month in january` | the first Monday of January, January 1 |
 | `every year on last day` and other "last" days without a month | December |
 | `every 3 months on april 10` | every April 10 |

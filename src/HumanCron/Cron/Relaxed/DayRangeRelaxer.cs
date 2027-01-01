@@ -34,16 +34,11 @@ internal static class DayRangeRelaxer
             return draft with { Day = new WeekdaysOnDates((DaysOfMonth)DayRuleReader.OfMonth(spec)[0], weekdays) };
         }
 
-        var dates = Dates(spec);
-
-        // Most of the week: the same number of dates from each 7 days of the range
-        var day = weekdays.Count >= 5
-            ? OnDates(dates.Where((_, index) => index % 7 < weekdays.Count))
-            : Spread(dates, 7d / weekdays.Count);
-
         // Every 3 months or every year already say which months
-        var choosesMonths = spec is { Unit: IntervalUnit.Months, Interval: > 1 } or { Unit: IntervalUnit.Years };
-        return choosesMonths ? draft with { Day = day } : WithWeekdayRate(draft with { Day = day }, dates, weekdays);
+        var onDates = draft with { Day = InsteadOfWeekdays(Dates(spec), weekdays.Count) };
+        return spec is { Unit: IntervalUnit.Months, Interval: > 1 } or { Unit: IntervalUnit.Years }
+            ? onDates
+            : WithWeekdayRate(onDates, weekdays.Count);
     }
 
     /// <summary>
@@ -57,14 +52,11 @@ internal static class DayRangeRelaxer
         var days = IntervalAdvice.Days(spec);
         var daily = spec with { Interval = 1, Unit = IntervalUnit.Days };
 
+        // Weeks run on all of their weekdays, days on one
+        var kept = spec.Unit == IntervalUnit.Weeks ? weekdays : First(spec);
         if (IntervalRelaxer.DayStep(days) is not { } step || (spec.Unit == IntervalUnit.Weeks && spec.Interval > 3))
         {
-            // Once in the range. Weeks run on all of their weekdays, days on one.
-            return draft with
-            {
-                Spec = IntervalRelaxer.InMonths(spec, days),
-                Day = InWeek(dates, [1], spec.Unit == IntervalUnit.Weeks ? weekdays : First(spec), dialect)
-            };
+            return Once(draft with { Spec = IntervalRelaxer.InMonths(spec, days) }, days, [1], kept, dialect);
         }
 
         if (weekdays is null)
@@ -74,26 +66,78 @@ internal static class DayRangeRelaxer
 
         if (spec.Unit == IntervalUnit.Weeks)
         {
-            return draft with { Spec = daily, Day = InWeek(dates, [1, 1 + spec.Interval], weekdays, dialect) };
-        }
-
-        if (step >= dates.Count)
-        {
-            // Less than a week alone would run in every month, so there the weekday decides how often
-            var once = draft with { Spec = daily, Day = InWeek(dates, [1], First(spec), dialect) };
-            return days < 7 && !dialect.BothDayFieldsMatch ? WithWeekdayRate(once, dates, weekdays) : once;
+            return Once(draft with { Spec = daily }, days, [1, 1 + spec.Interval], kept, dialect);
         }
 
         if (dialect.BothDayFieldsMatch)
         {
-            return draft with { Spec = daily, Day = new WeekdaysOnDates(OnDates(dates.Where((_, index) => index % step == 0)), weekdays) };
+            return step >= dates.Count
+                ? Once(draft with { Spec = daily }, days, [1], kept, dialect)
+                : KeepWeekday(draft with
+                {
+                    Spec = daily, Day = new WeekdaysOnDates(OnDates(dates.Where((_, index) => index % step == 0)), weekdays)
+                }, days, dialect);
         }
 
-        // Only some of the counted days are one of the weekdays, so that not every month has to have one
-        var distance = days * 7 / weekdays.Count;
+        // Only some of the counted days are one of the weekdays. Less than a week alone would run in every month, so there all
+        // of the weekdays decide how often.
+        // Counting starts again with the range, so 3 days from the 1st to the 7th are 3 days of 7.
+        var counted = spec.Unit == IntervalUnit.Days ? dates.Count / Math.Ceiling((double)dates.Count / spec.Interval) : days;
+        var distance = counted * 7 / weekdays.Count;
         var spread = draft with { Spec = daily, Day = Spread(dates, distance) };
-        return distance > dates.Count ? InFewerMonths(spread, distance / dates.Count) : spread;
+        return step >= dates.Count ? WithWeekdayRate(spread, days < 7 ? weekdays.Count : 1)
+            : distance > dates.Count ? InFewerMonths(spread, distance / dates.Count)
+            : spread;
     }
+
+    /// <summary>
+    /// Whether the range has one of the weekdays in every year, in the months of a schedule
+    /// </summary>
+    public static bool HasWeekdayEveryYear(ScheduleSpec spec, CronSchedule schedule) =>
+        !DayRelaxer.MissesAYear(schedule with { Day = WeekdaysInRange(spec) });
+
+    /// <summary>
+    /// Once in each month, or in each of the given weeks of the range, on the weekday where the scheduler can combine it
+    /// with dates
+    /// </summary>
+    private static Draft Once(
+        Draft draft, double days, IReadOnlyList<int> weeks, IReadOnlyList<DayOfWeek>? weekdays, CronDialect dialect)
+    {
+        var dates = Dates(draft.Spec);
+        var once = draft with { Day = InWeek(dates, weeks, weekdays, dialect) };
+        return weekdays is null ? once
+            : dialect.BothDayFieldsMatch ? KeepWeekday(once, days, dialect)
+            : dates.Count < 7 ? WithWeekdayRate(draft with { Day = InsteadOfWeekdays(dates, weekdays.Count) }, weekdays.Count)
+            : once;
+    }
+
+    /// <summary>
+    /// Skipping days of the range must not lose a weekday that the range itself has in every year. Then the weekday runs without
+    /// the skipping, unless a date comes closer to how often the phrase asks.
+    /// </summary>
+    private static Draft KeepWeekday(Draft draft, double days, CronDialect dialect)
+    {
+        var schedule = draft.Build();
+        if (!DayRelaxer.MissesAYear(schedule) || !HasWeekdayEveryYear(draft.Spec, schedule))
+        {
+            return draft;
+        }
+
+        var dates = Dates(draft.Spec);
+        var all = WeekdaysInRange(draft.Spec);
+        var asked = Count(all) / days;
+        DayRule date = OnDates([dates[0]]);
+        DayRule[] candidates = [InWeek(dates, [1], First(draft.Spec), dialect), all];
+        var closest = candidates.Where(day => !DayRelaxer.MissesAYear(schedule with { Day = day })).MinBy(Distance)!;
+
+        return draft with { Day = Distance(closest) <= Distance(date) ? closest : date };
+
+        double Count(DayRule day) => (schedule with { Day = day }).SampleDates().Count();
+        double Distance(DayRule day) => IntervalAdvice.Ratio(Count(day), asked);
+    }
+
+    private static WeekdaysOnDates WeekdaysInRange(ScheduleSpec spec) => new(
+        (DaysOfMonth)DayRuleReader.OfMonth(spec with { DayStep = null })[0], DayRuleReader.OfWeek(spec)[0].Days);
 
     /// <summary>
     /// Evenly spaced dates, at least one
@@ -139,12 +183,20 @@ internal static class DayRangeRelaxer
         DayRuleReader.OfWeek(spec).Count == 0 ? null : [IntervalRelaxer.FirstWeekday(spec)];
 
     /// <summary>
+    /// About as many dates of the range as it has of the weekdays
+    /// </summary>
+    private static DaysOfMonth InsteadOfWeekdays(IReadOnlyList<int> dates, int weekdays) =>
+        // Most of the week: the same number of dates from each 7 days of the range
+        weekdays >= 5 ? OnDates(dates.Where((_, index) => index % 7 < weekdays)) : Spread(dates, 7d / weekdays);
+
+    /// <summary>
     /// A range shorter than a week does not have the weekday in every month, so dates in its place run in fewer months
     /// </summary>
-    private static Draft WithWeekdayRate(Draft draft, IReadOnlyList<int> dates, IReadOnlyList<DayOfWeek> weekdays)
+    private static Draft WithWeekdayRate(Draft draft, int weekdays)
     {
-        var weekdaysInRange = dates.Count * weekdays.Count / 7d;
-        return weekdaysInRange >= 1 ? draft : InFewerMonths(draft, 1 / weekdaysInRange);
+        var weekdaysInRange = Dates(draft.Spec).Count * weekdays / 7d;
+        var months = draft.Spec.Unit == IntervalUnit.Months ? draft.Spec.Interval : 1;
+        return weekdaysInRange >= 1 || draft.Spec.Unit == IntervalUnit.Years ? draft : InFewerMonths(draft, months / weekdaysInRange);
     }
 
     private static Draft InFewerMonths(Draft draft, double months)

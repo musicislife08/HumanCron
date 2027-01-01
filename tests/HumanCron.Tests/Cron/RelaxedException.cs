@@ -47,14 +47,19 @@ internal sealed record RelaxedException(string Reason, Func<AskedPhrase, CronDia
             (phrase, _) => phrase is { RangeLength: > 0 and < 7, Weekdays: not null } &&
                            (phrase.Months is not null || phrase.Days > 300 || (phrase.Unit == "month" && phrase.Count > 1)))
         {
-            DatesPerYear = (phrase, dialect) => phrase.DatesPerYearOrReplaced(
-                dialect.BothDayFieldsMatch ? date => phrase.Clauses.All(clause =>
-                    (clause.Date?.Invoke(date) ?? true) && (clause.Weekdays?.Contains(date.DayOfWeek) ?? true)) : null,
-                dialect.BothDayFieldsMatch ? 1
-                    // Weeks run on as many dates as weekdays, as far as the range has them
-                    : phrase.Days > 7 && phrase.Unit == "week" ? Math.Min(phrase.RangeLength, phrase.Weekdays!.Length)
-                    : Math.Max(1, phrase.RangeLength * phrase.Weekdays!.Length / 7d))
+            DatesPerYear = (phrase, dialect) => phrase.Unit is "hour" or "day" && phrase.Days > 1 && phrase.Days % 7 > 0.001
+                ? phrase.DatesPerYearInShortRange(dialect)
+                : phrase.DatesPerYearOrReplaced(
+                    dialect.BothDayFieldsMatch ? date => phrase.Clauses.All(clause =>
+                        (clause.Date?.Invoke(date) ?? true) && (clause.Weekdays?.Contains(date.DayOfWeek) ?? true)) : null,
+                    dialect.BothDayFieldsMatch ? 1 : Math.Max(1, phrase.RangeLength * phrase.Weekdays!.Length / 7d))
         },
+        new("skipping days of a range can miss the weekday for a year or a month, so it runs at least once in each named month",
+            (phrase, dialect) => phrase is { HasRange: true, Weekdays: not null, Months: not null, Unit: "hour" or "day", Days: > 1 } &&
+                           phrase.Days % 7 > 0.001 && phrase.Dates() is var dates &&
+                           (dates.Select(date => date.Year).Distinct().Count() < 28 ||
+                            (!dialect.BothDayFieldsMatch && dates.Count / 28d < phrase.Months.Length)))
+            { DatesPerYear = (phrase, _) => Math.Max(phrase.Months!.Length, phrase.Dates().Count / 28d) },
         new("several years are every year",
             (phrase, _) => phrase.Days > 550)
         {

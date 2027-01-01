@@ -45,10 +45,10 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
         _ => 365.2425
     };
 
-    public static AskedPhrase Read(string interval, string first, string second)
+    public static AskedPhrase Read(string interval, params string[] texts)
     {
         var words = interval.Split(' ');
-        List<AskedClause> clauses = [.. new[] { first, second }.Where(text => text != "").Select(text => AskedClause.All[text])];
+        List<AskedClause> clauses = [.. texts.Where(text => text != "").Select(text => AskedClause.All[text])];
         if (interval == "every monday")
         {
             return new AskedPhrase(1, "week", [AskedClause.All["on monday"], .. clauses]);
@@ -75,13 +75,12 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
         var isWholeWeeks = Days % 7 < 0.001;
 
         // Weeks run on all of their weekdays, other intervals on one. A range shorter than a week does not have it in every
-        // month. Unix runs on a date instead, and less than a week is then limited by how often the weekdays occur.
+        // month. Less than a week is on Unix limited by how often all of the weekdays occur.
         var weekdays = isWholeWeeks ? Weekdays?.Length ?? 1 : 1;
         var isShort = Weekdays is not null && RangeLength is > 0 and < 7;
         var share = !isShort ? weekdays
-            : dialect.BothDayFieldsMatch ? weekdays * RangeLength / 7d
-            : Days < 7 ? Math.Min(1, RangeLength * Weekdays!.Length / 7d)
-            : Math.Min(weekdays, RangeLength);
+            : Days < 7 && !dialect.BothDayFieldsMatch ? Math.Min(1, RangeLength * Weekdays!.Length / 7d)
+            : weekdays * RangeLength / 7d;
         return (Months?.Length ?? 12 / months) * timesInRange * share;
     }
 
@@ -98,6 +97,28 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     }
 
     /// <summary>
+    /// How many dates a year for an interval of some days on a weekday in a range shorter than a week, at least one. An
+    /// interval as long as the range keeps one weekday. Unix cannot skip one of the months.
+    /// </summary>
+    public double DatesPerYearInShortRange(CronDialect dialect)
+    {
+        var range = Clauses.First(clause => clause.IsRange);
+        var runsOnce = Math.Round(Days) >= RangeLength;
+        if (runsOnce)
+        {
+            return DatesPerYearOrReplaced(
+                dialect.BothDayFieldsMatch ? date => range.Date!(date) && date.DayOfWeek == Weekdays![0] : null, 1);
+        }
+
+        // Counted from the start of the range: every 2 days from the 10th to the 12th are 2 of 3 days
+        var counted = Math.Ceiling(RangeLength / Math.Round(Days)) / RangeLength;
+        var perYear = CountDaysThatAreBoth([.. RunMonths], out var everyYear) / 28d * counted;
+
+        // A date runs in each of the months
+        return dialect.BothDayFieldsMatch && everyYear ? Math.Max(1, perYear) : Math.Max(RunMonths.Count, perYear);
+    }
+
+    /// <summary>
     /// The months it runs in, once the interval is one that cron has: every 5 months is January, June and November
     /// </summary>
     private IReadOnlyList<int> RunMonths =>
@@ -105,6 +126,18 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
         : Days > 300 ? [1]
         : Unit == "month" ? [.. Enumerable.Range(0, 12).Where(month => month % Count == 0).Select(month => month + 1)]
         : [.. Enumerable.Range(1, 12)];
+
+    /// <summary>
+    /// Whether the range has the weekday in these months of every year, and how many such days there are in all years
+    /// </summary>
+    public int CountDaysThatAreBoth(IReadOnlyCollection<int> months, out bool everyYear)
+    {
+        var range = Clauses.First(clause => clause.IsRange);
+        var dates = EveryDate().Where(date =>
+            months.Contains(date.Month) && range.Date!(date) && Weekdays!.Contains(date.DayOfWeek)).ToList();
+        everyYear = dates.Select(date => date.Year).Distinct().Count() == 28;
+        return dates.Count;
+    }
 
     public int RangeLength => Clauses.FirstOrDefault(clause => clause.IsRange)?.RangeLength ?? 0;
 

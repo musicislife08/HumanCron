@@ -281,7 +281,11 @@ internal static class IntervalRelaxer
         return spec.Unit == IntervalUnit.Weeks
             ? spec.Interval > 1 || !hasWeekday
             : hasWeekday && spec.Interval > 1 &&
-              (!dialect.BothDayFieldsMatch || spec.Interval % 7 == 0 || DayRuleReader.OfMonth(spec)[0].DaysIn(2027, 1).Count == 1);
+              (!dialect.BothDayFieldsMatch || spec.Interval % 7 == 0 || DayRuleReader.OfMonth(spec)[0].DaysIn(2027, 1).Count == 1 ||
+               DayRelaxer.MissesAYear(CronScheduleBuilder.Build(spec) with
+               {
+                   Day = new WeekdaysOnDates((DaysOfMonth)DayRuleReader.OfMonth(spec)[0], DayRuleReader.OfWeek(spec)[0].Days)
+               }));
     }
 
     /// <summary>

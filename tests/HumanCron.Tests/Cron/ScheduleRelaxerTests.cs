@@ -147,6 +147,7 @@ public class ScheduleRelaxerTests
     [TestCase("every 2 months on monday between the 10th and 12th", "0 0 10 */2 *", "0 0 10-12 */2 1")]
     [TestCase("every 2 days on monday between the 30th and 31st", "0 0 30 1,5,9 *", "0 0 30,31 * 1")]
     [TestCase("every 2 days on monday between the 1st and 7th", "0 0 1 1,3,5,7,9,11 *", "0 0 1-7/2 * 1")]
+    [TestCase("every 3 days on monday,friday between the 1st and 7th", "0 0 1 * *", "0 0 1-7/3 * 1,5")]
     [TestCase("every 3 days on weekdays between the 1st and 31st", "0 0 */4 * *", "0 0 1-31/3 * 1-5")]
     public void WeekdayWithARangeOfDays_IsBoth(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
 
@@ -283,17 +284,33 @@ public class ScheduleRelaxerTests
     /// <summary>
     /// The sentence about the weekday and the range must be true of what runs in the end
     /// </summary>
-    [TestCase("Hangfire", "every monday between the 10th and 12th in january", false)]
-    [TestCase("NCrontab", "every hour on monday between the 10th and 12th in january", false)]
-    [TestCase("Hangfire", "every monday between the 10th and 12th", true)]
-    [TestCase("NCrontab", "every monday between the 1st and 7th in january", true)]
-    public void WeekdayAndRange_AreOnlyCalledBothWhenTheyAre(string target, string phrase, bool isBoth)
-    {
-        var message = Relaxing.Messages(phrase, Dialect(target))[0];
-        Assert.That(message, isBoth
-            ? Does.Contain($"so {target} runs on the days that are both.")
-            : Does.Contain($"but in some years no day is both, so {target} cannot keep to both."));
-    }
+    [TestCase("Hangfire", "every monday between the 10th and 12th in january", "but in some years no day in January is both, so Hangfire cannot keep to both.")]
+    [TestCase("NCrontab", "every hour on monday between the 10th and 12th in january", "but in some years no day in January is both, so NCrontab cannot keep to both.")]
+    [TestCase("Hangfire", "every monday between the 10th and 12th", "so Hangfire runs on the days that are both.")]
+    [TestCase("NCrontab", "every monday between the 1st and 7th in january", "so NCrontab runs on the days that are both.")]
+    [TestCase("NCrontab", "every 36 hours on monday between the 1st and 7th in january", "so NCrontab runs on the days that are both.")]
+    [TestCase("Hangfire", "every 36 hours on monday between the 1st and 7th in january", "so Hangfire runs on the days that are both.")]
+    [TestCase("NCrontab", "every 3 days on weekdays between the 10th and 12th in january", "but all days that are both would be too often, so NCrontab uses a date.")]
+    [TestCase("Hangfire", "every 3 days on weekdays between the 10th and 12th in january", "but all days that are both would be too often, so Hangfire uses a date.")]
+    public void WeekdayAndRange_AreOnlyCalledBothWhenTheyAre(string target, string phrase, string expected) =>
+        Assert.That(Relaxing.Messages(phrase, Dialect(target))[0], Does.Contain($" both say which day to run, {expected}"));
+
+    /// <summary>
+    /// Skipping days must not lose a weekday that the range has in every year, unless keeping it runs far more often
+    /// </summary>
+    [TestCase("every 36 hours on monday between the 1st and 7th in january", "0 0 1 1 *", "0 0 1-7 1 1")]
+    [TestCase("every 2 days on monday between the 1st and 7th in january", "0 0 1 1 *", "0 0 1-7 1 1")]
+    [TestCase("every 3 days on weekdays between the 10th and 12th in january", "0 0 10 1 *", "0 0 10 1 *")]
+    public void WeekdayThatTheRangeAlwaysHas_IsKept(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
+
+    /// <summary>
+    /// Unix runs on dates instead of the weekday, in as few months as the range has it. Without a weekday it is every month.
+    /// </summary>
+    [TestCase("every 2 weeks on monday between the 30th and 31st", "0 0 30 1,5,9 *", "0 0 30,31 * 1")]
+    [TestCase("every 4 weeks on monday between the 10th and 12th", "0 0 10 1,3,5,7,9,11 *", "0 0 10-12 * 1")]
+    [TestCase("every 24 days on monday between the 10th and 12th", "0 0 10 1,3,5,7,9,11 *", "0 0 10-12 * 1")]
+    [TestCase("every 2 weeks between the 30th and 31st", "0 0 30 * *", "0 0 30 * *")]
+    public void LongIntervalInAShortRange_RunsAsOftenAsTheWeekday(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
 
     [Test]
     public void EachMonth_IsNotAddedToTheUsersWords() =>
