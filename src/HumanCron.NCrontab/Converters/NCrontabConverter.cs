@@ -1,5 +1,6 @@
 using System;
 using HumanCron.Abstractions;
+using HumanCron.Cron;
 using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
@@ -14,20 +15,15 @@ namespace HumanCron.NCrontab.Converters;
 /// </summary>
 /// <remarks>
 /// Implements the INCrontabConverter interface using:
-/// - NaturalLanguageParser: text → ScheduleSpec
-/// - NCrontabBuilder: ScheduleSpec → NCrontab cron
+/// - CronTranslator: text → NCrontab in the server's time zone, or an error
 /// - NCrontabParser: NCrontab cron → ScheduleSpec
 /// - NaturalLanguageFormatter: ScheduleSpec → text
 /// NCrontab format: second minute hour day month dayOfWeek
 /// </remarks>
 public sealed class NCrontabConverter : INCrontabConverter
 {
-    // Maximum input length to prevent DoS attacks via extremely long strings
-    private const int MaxInputLength = 1000;
-
-    private readonly IScheduleParser _parser;
+    private readonly CronTranslator _translator;
     private readonly IScheduleFormatter _formatter;
-    private readonly NCrontabBuilder _cronBuilder;
     private readonly NCrontabParser _cronParser;
     private readonly DateTimeZone _localTimeZone;
 
@@ -36,10 +32,11 @@ public sealed class NCrontabConverter : INCrontabConverter
     /// </summary>
     internal NCrontabConverter(IScheduleParser parser, IScheduleFormatter formatter, IClock clock, DateTimeZone localTimeZone)
     {
-        _parser = parser ?? throw new ArgumentNullException(nameof(parser));
+        ArgumentNullException.ThrowIfNull(parser);
+        ArgumentNullException.ThrowIfNull(clock);
         _formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
         _localTimeZone = localTimeZone ?? throw new ArgumentNullException(nameof(localTimeZone));
-        _cronBuilder = new NCrontabBuilder(clock, localTimeZone);
+        _translator = new CronTranslator(parser, clock, localTimeZone, CronDialect.NCrontab);
         _cronParser = new NCrontabParser();
     }
 
@@ -75,38 +72,7 @@ public sealed class NCrontabConverter : INCrontabConverter
     /// <inheritdoc/>
     public ParseResult<string> ToNCrontab(string naturalLanguage, ScheduleParserOptions options)
     {
-        ArgumentNullException.ThrowIfNull(options);
-
-        if (string.IsNullOrWhiteSpace(naturalLanguage))
-        {
-            return new ParseResult<string>.Error("Natural language input cannot be empty", ParseErrorReason.NotUnderstood);
-        }
-
-        if (naturalLanguage.Length > MaxInputLength)
-        {
-            return new ParseResult<string>.Error(
-                $"Natural language input exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
-        }
-
-        // Step 1: Parse natural language → ScheduleSpec
-        var parseResult = _parser.Parse(naturalLanguage, options);
-        if (parseResult is ParseResult<ScheduleSpec>.Error parseError)
-        {
-            return new ParseResult<string>.Error(parseError.Message, parseError.Reason);
-        }
-
-        var parsed = (ParseResult<ScheduleSpec>.Success)parseResult;
-
-        // Step 2: Build NCrontab cron from ScheduleSpec
-        var buildResult = _cronBuilder.Build(parsed.Value);
-        if (buildResult is ParseResult<string>.Error buildError)
-        {
-            return new ParseResult<string>.Error(
-                $"Failed to convert to NCrontab: {buildError.Message}", buildError.Reason, buildError.Exception);
-        }
-
-        var built = (ParseResult<string>.Success)buildResult;
-        return built with { Warnings = [.. parsed.Warnings, .. built.Warnings] };
+        return _translator.Translate(naturalLanguage, options);
     }
 
     /// <inheritdoc/>
@@ -117,10 +83,10 @@ public sealed class NCrontabConverter : INCrontabConverter
             return new ParseResult<string>.Error("NCrontab expression cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
-        if (ncrontabExpression.Length > MaxInputLength)
+        if (ncrontabExpression.Length > CronTranslator.MaxInputLength)
         {
             return new ParseResult<string>.Error(
-                $"NCrontab expression exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
+                $"NCrontab expression exceeds maximum length of {CronTranslator.MaxInputLength} characters", ParseErrorReason.NotUnderstood);
         }
 
         // Step 1: Parse NCrontab cron → ScheduleSpec

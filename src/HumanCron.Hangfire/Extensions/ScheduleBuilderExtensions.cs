@@ -4,8 +4,10 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Hangfire;
 using HumanCron.Builders;
+using HumanCron.Cron;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
+using HumanCron.Parsing;
 using NodaTime;
 using NaturalIntervalUnit = HumanCron.Models.Internal.IntervalUnit;
 
@@ -128,11 +130,9 @@ public static class ScheduleBuilderExtensions
         public string ToNCrontabExpression()
         {
             var spec = GetScheduleSpec(builder);
-            var ncrontabBuilder = new NCrontab.Converters.NCrontabBuilder(
-                NodaTime.SystemClock.Instance,
-                SystemDefaultTimezone  // Use cached timezone
-            );
-            var result = ncrontabBuilder.Build(spec);
+            var translator = new CronTranslator(
+                new NaturalLanguageParser(), SystemClock.Instance, SystemDefaultTimezone, CronDialect.NCrontab);
+            var result = translator.Translate(spec);
 
             return result switch
             {

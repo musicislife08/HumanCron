@@ -123,13 +123,10 @@ public class NCrontabConverterTests
     }
 
     [Test]
-    public void ToNCrontab_MultiMonthInterval_ReturnsError()
+    public void ToNCrontab_MultiMonthInterval_IsAcceptedWhenItDividesTheYear()
     {
-        // Act
-        var result = _converter.ToNCrontab("every 2 months");
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
+        Assert.That((_converter.ToNCrontab("every 2 months", DateTimeZone.Utc) as ParseResult<string>.Success)?.Value, Is.EqualTo("0 0 0 1 */2 *"));
+        Assert.That(_converter.ToNCrontab("every 5 months", DateTimeZone.Utc), Is.TypeOf<ParseResult<string>.Error>());
     }
 
     [Test]
@@ -147,7 +144,7 @@ public class NCrontabConverterTests
     #region Day-of-Week Lists and Ranges
 
     [TestCase("every monday,wednesday,friday at 9am", "0 0 9 * * 1,3,5")]
-    [TestCase("every tuesday-thursday at 9am", "0 0 9 * * 2,3,4")]  // Range expanded to list
+    [TestCase("every tuesday-thursday at 9am", "0 0 9 * * 2-4")]  // Three or more days are a range
     [TestCase("every monday,wednesday,friday", "0 0 0 * * 1,3,5")]
     public void ToNCrontab_DayOfWeekListsAndRanges_ReturnsCorrectExpression(string natural, string expectedCron)
     {
@@ -296,40 +293,17 @@ public class NCrontabConverterTests
             $"Incorrect natural language for boundary value: '{cronExpression}'");
     }
 
-    [Test]
-    public void ToNCrontab_LargestValidInterval_Seconds()
+    // Cron counts again in every minute, hour and day, so only intervals that divide them are exact
+    [TestCase("every 30 seconds", "*/30 * * * * *", "every 59 seconds")]
+    [TestCase("every 30 minutes", "0 */30 * * * *", "every 59 minutes")]
+    [TestCase("every 12 hours", "0 0 */12 * * *", "every 23 hours")]
+    public void ToNCrontab_LargestValidInterval(string largest, string expectedCron, string uneven)
     {
-        // Act - Every 59 seconds (largest valid interval)
-        var result = _converter.ToNCrontab("every 59 seconds");
+        Assert.That((_converter.ToNCrontab(largest, DateTimeZone.Utc) as ParseResult<string>.Success)?.Value, Is.EqualTo(expectedCron));
 
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
-        var success = (ParseResult<string>.Success)result;
-        Assert.That(success.Value, Is.EqualTo("*/59 * * * * *"));
-    }
-
-    [Test]
-    public void ToNCrontab_LargestValidInterval_Minutes()
-    {
-        // Act - Every 59 minutes (largest valid interval)
-        var result = _converter.ToNCrontab("every 59 minutes");
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
-        var success = (ParseResult<string>.Success)result;
-        Assert.That(success.Value, Is.EqualTo("0 */59 * * * *"));
-    }
-
-    [Test]
-    public void ToNCrontab_LargestValidInterval_Hours()
-    {
-        // Act - Every 23 hours (largest valid interval)
-        var result = _converter.ToNCrontab("every 23 hours");
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
-        var success = (ParseResult<string>.Success)result;
-        Assert.That(success.Value, Is.EqualTo("0 0 */23 * * *"));
+        var error = _converter.ToNCrontab(uneven, DateTimeZone.Utc) as ParseResult<string>.Error;
+        Assert.That(error?.Reason, Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
+        Assert.That(error?.Message, Does.StartWith($"NCrontab cannot run something {uneven}, because it starts counting again each"));
     }
 
     #endregion

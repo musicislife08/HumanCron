@@ -46,7 +46,8 @@ internal static class CronRenderer
 
         if (!dialect.HasSpecialDays && SpecialDay(schedule.Day, dialect) is { } day)
         {
-            return $"{dialect.Name} cannot run on {day}. It only knows dates, such as the 15th, and weekdays, such as every Friday.";
+            var weekdays = dialect.HasNthWeekday ? "every Friday or the 1st Friday of the month" : "every Friday";
+            return $"{dialect.Name} cannot run on {day}. It only knows dates, such as the 15th, and weekdays, such as {weekdays}.";
         }
 
         return !dialect.HasYear && schedule.Year is { } year

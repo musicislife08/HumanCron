@@ -95,6 +95,27 @@ public class HangfireExtensionsTests
         Assert.That(result, Is.EqualTo("0 0 9 * * 1-5"));
     }
 
+    [Test]
+    public void ToNCrontabExpression_DayOfMonth_ReturnsCorrectExpression()
+    {
+        Assert.That(
+            Schedule.Every(3).Months().OnDayOfMonth(15).At(new TimeOnly(9, 0)).ToNCrontabExpression(),
+            Is.EqualTo("0 0 9 15 */3 *"));
+        Assert.That(Schedule.Every(1).Week().ToNCrontabExpression(), Is.EqualTo("0 0 0 * * 0"));
+    }
+
+    [Test]
+    public void ToNCrontabExpression_ScheduleNCrontabCannotRun_Throws()
+    {
+        Assert.That(
+            () => Schedule.Every(45).Minutes().ToNCrontabExpression(),
+            Throws.InvalidOperationException.With.Message.StartsWith(
+                "Failed to convert schedule to NCrontab: NCrontab cannot run something every 45 minutes, because it starts counting again each hour."));
+        Assert.That(
+            () => Schedule.Every(1).Day().OnDayOfMonth(15).OnMonday().ToNCrontabExpression(),
+            Throws.InvalidOperationException.With.Message.Contains("both say which day to run"));
+    }
+
     // ========================================
     // ScheduleBuilder.AddOrUpdateHangfireJob() Tests
     // Tests the new extension methods that integrate with Hangfire
