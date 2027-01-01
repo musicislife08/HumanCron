@@ -41,7 +41,7 @@ internal sealed partial class QuartzCronParser
         var (interval, unit) = DetermineInterval(second, minute, hour, day, dayOfWeek);
         if (interval == 0)
         {
-            return new ParseResult<ScheduleSpec>.Error($"Could not determine interval from cron expression: {cronExpression}", ParseErrorReason.NotUnderstood);
+            return new ParseResult<ScheduleSpec>.Error($"Could not determine interval from cron expression: {cronExpression}", ParseErrorReason.NotSupportedByTarget);
         }
 
         // Parse day-of-week if specified

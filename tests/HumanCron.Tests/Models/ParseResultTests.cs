@@ -107,6 +107,17 @@ public class ParseResultTests
     }
 
     [Test]
+    public void IntervalThatCannotBeDetermined_IsNotSupportedByTarget()
+    {
+        // NCrontabParser has the same branch, but its interval detection never reaches it
+        Assert.Multiple(() =>
+        {
+            Assert.That(Reason(UnixCronConverter.Create().ToNaturalLanguage("*/2000 * * * *")), Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
+            Assert.That(Reason(new QuartzCronParser().Parse("0 */0 * * * ?")), Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
+        });
+    }
+
+    [Test]
     public void TriggerTypeWithoutWording_IsNotSupportedByTarget()
     {
         var result = QuartzScheduleConverterFactory.Create().ToNaturalLanguage(SimpleScheduleBuilder.Create());

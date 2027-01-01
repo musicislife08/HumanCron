@@ -8,6 +8,7 @@ using Quartz;
 using System;
 using System.Linq;
 using NodaTime;
+using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
 // ReSharper disable MemberCanBePrivate.Global
 
 namespace HumanCron.Quartz.Converters;
@@ -134,13 +135,39 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         catch (FormatException ex) // Quartz rejects the cron expression, e.g. a year it does not support
         {
             return new ParseResult<IScheduleBuilder>.Error(
-                "Failed to build Quartz schedule", ParseErrorReason.NotSupportedByTarget, ex);
+                $"Quartz cannot schedule '{naturalLanguage}': {DescribeRejection(spec, ex)}",
+                ParseErrorReason.NotSupportedByTarget, ex);
         }
         catch (NotSupportedException ex) // Calendar intervals cannot skip days, e.g. every 2 weeks on weekdays
         {
+            var days = spec.DayPattern == DayPattern.Weekends ? "weekends" : "weekdays";
             return new ParseResult<IScheduleBuilder>.Error(
-                "Failed to build Quartz schedule", ParseErrorReason.NotSupportedByTarget, ex);
+                $"Quartz cannot schedule '{naturalLanguage}': it cannot limit a schedule counted in " +
+                $"{spec.Unit.ToString().ToLowerInvariant()} to {days}",
+                ParseErrorReason.NotSupportedByTarget, ex);
         }
+    }
+
+    // Quartz words its range errors plainly, but describes steps in cron terms
+    private static string DescribeRejection(ScheduleSpec spec, FormatException ex)
+    {
+        if (spec.MinuteStep == 0 || spec.HourStep == 0 || spec.DayStep == 0)
+        {
+            return "a step of 0 never moves forward, so use 1 or more";
+        }
+
+        var largestStep = spec.Unit switch
+        {
+            IntervalUnit.Seconds or IntervalUnit.Minutes => 59,
+            IntervalUnit.Hours => 23,
+            IntervalUnit.Days => 31,
+            _ => int.MaxValue
+        };
+
+        return spec.Interval > largestStep
+            ? $"it cannot repeat every {spec.Interval} {spec.Unit.ToString().ToLowerInvariant()}, " +
+              $"the largest step is {largestStep}"
+            : ex.Message;
     }
 
     public ParseResult<string> ToNaturalLanguage(IScheduleBuilder? scheduleBuilder)

@@ -6,7 +6,8 @@ namespace HumanCron.Models;
 public enum ParseErrorReason
 {
     /// <summary>
-    /// The phrase (or, when converting back, the cron text) is not valid
+    /// The phrase (or, when converting back, the cron text) is not valid.
+    /// Refusals by the phrase parser are always this, including wording it does not support yet.
     /// </summary>
     NotUnderstood,
 
