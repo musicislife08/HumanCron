@@ -1,13 +1,14 @@
 # Native schedule translation
 
 Date: 2026-12-31
-Status: draft, all platform questions decided, awaiting final review
+Status: draft, strict and relaxed modes decided, awaiting final review
 
 ## Goal
 
 HumanCron turns plain language into cron exactly as cron works, in both directions, with minimal
-loss. When a target cannot express a phrase natively, the caller gets an error and decides what to
-do. HumanCron does not work around the target, and it never drops part of a phrase.
+loss. When a target cannot express a phrase natively, the caller chooses what happens: an error
+(strict, the default) or the closest schedule with a warning (relaxed). Nothing is ever changed or
+dropped silently.
 
 It serves two people: someone who does not know cron and writes a schedule in words they understand,
 and someone who has a cron expression and wants to know what it does. Neither can be expected to
@@ -85,11 +86,60 @@ Cron restarts its count in every field, so a step is exact only when it divides 
 | years | 1 only |
 
 Everything else is an error in cron, including `every 45 minutes`, `every 7 days` and
-`every 2 days`. The error suggests a phrase that does work. Quartz expresses these with a calendar
-interval.
+`every 2 days`. The error suggests a phrase that does work. Quartz expresses these natively
+in other ways.
 
 Cron's own step stays available through the range wording, which states the restart:
 `every 2 days between the 1st and 31st of each month`.
+
+### Strict and relaxed
+
+The caller picks a `TranslationMode` in `ScheduleParserOptions`. `Strict` is the default. This document
+describes strict behavior everywhere else.
+
+| Mode | Result |
+| --- | --- |
+| `Strict` | exactly what the phrase says, or an error |
+| `Relaxed` | exactly what the phrase says, or the closest schedule the target can run, always with a warning |
+
+Relaxed refuses only two things: text HumanCron does not understand (`every blursday`, `at 25:00`), and
+schedules below `MinInterval`. It never returns `NotSupportedByTarget`. `MinInterval` is checked against
+the schedule that will run, not only against the phrase.
+
+"Closest" is decided in this order:
+
+1. How often it runs.
+2. The day.
+3. The time.
+
+On a tie, the schedule that runs less often wins. The result depends only on the phrase, the target and
+the time zones, never on the date of the conversion beyond today's zone difference.
+
+| Situation | Relaxed result |
+| --- | --- |
+| Day 29, 30 or 31, or a date that never occurs (`february 30`) | last day of the month, or the 28th where the target has no last day or cannot combine it with other days |
+| Uneven interval that fits the field | the target's own step: `*/2` days, `*/45` minutes |
+| The same, but the step would run more than 1.5 times as often as asked (`every 59 minutes`) | once per next larger unit: every hour |
+| Interval larger than the field (`every 90 minutes`) | the nearest interval in the next larger unit: every 2 hours |
+| `every 2 weeks`, `every 3 weeks` with weekdays | weekdays 1 and 3, or 1 and 4, of the month; on Unix, days 1 and 15, or 1 and 22 |
+| `every 2 weeks`, `every 3 weeks` without weekdays | days 1 and 15, or 1 and 22 |
+| `every 4 weeks` | monthly; longer gaps use the nearest number of months that divides 12 |
+| Several years | every year |
+| A year limit the target lacks | the same schedule every year |
+| Seconds on Unix | every minute, or the nearest number of minutes |
+| `every month on monday`, `every month on weekdays` | the first Monday, the first weekday; the 1st on Unix |
+| Nth weekday on Unix | the first day it can fall on: 1, 8, 15, 22; the 28th for the 5th and last |
+| Last weekday of the month on NCrontab (`last monday`) | the 4th |
+| Last day, `3rd to last day` without `L` | 28, and 28 minus the offset |
+| Nearest weekday without `W` | the day itself |
+| A zone conversion that cron cannot express | the correct day, at the nearest time still inside that day on the server |
+
+Quartz needs few of these, because its recurrence rules and calendar intervals are exact. There, relaxed
+changes only the first row, the missing weekday, and combinations Quartz refuses. Measured: recurrence
+rules run the last day of every 5th month and the last day of February every 2 years.
+
+The fluent builder and the Hangfire `AddOrUpdate` text methods are always strict, because they have no
+way to return a warning. A caller who wants relaxed there converts the phrase first.
 
 ### Errors
 
@@ -106,12 +156,16 @@ The message names the part that failed.
 ### Warnings
 
 `ParseResult.Success` gains a list of warnings, empty by default. Each has a kind (enum) and a
-message that can be shown to a user. An error means the target cannot do what the phrase says. A
-warning means the result is usable, but the caller should know something. There are two kinds:
+message that can be shown to a user. An error means there is no usable result. A warning means the
+result is usable, but the caller should know something. There are four kinds:
 
 - A clock change between the user's zone and the server's zone will move the run time. Zones with a
   fixed difference give no warning.
 - The schedule needs a start time that the returned type cannot carry (`ToQuartzSchedule`).
+- Some months or years are skipped, because the date or weekday does not occur in them (the 31st,
+  February 29, the 5th Monday). Given in both modes.
+- Relaxed changed the schedule. The message says what was asked, what will run and why: `Unix cron
+  cannot run every 2 years. This runs every year on April 10.` There is one for each change.
 
 README examples show how to read warnings.
 
@@ -151,8 +205,12 @@ Unix facts come from the macOS `crontab(5)` manual (Vixie cron). No Unix engine 
 | Oversized step (`*/90` minutes) | not documented | accepted, runs hourly | rejected | rejected |
 | Carries a time zone | no | no | yes, in job options | yes |
 
-No target's "day of month and weekday together" behavior is relied on. A phrase that combines them
-is an error.
+NCrontab is the only target where "both match" is used: `1st monday` is days 1 to 7 and Monday, and the
+2nd to 5th follow the same way (the 5th is days 29 to 31). A phrase that combines a day of the month with a weekday is an error.
+
+`every month on monday` means once a month but does not say which Monday. Measured: no target picks
+one. Given only "Monday", cron and recurrence rules both run every Monday. So it is an error that asks
+which Monday.
 
 ### 1. Unix
 
@@ -167,7 +225,7 @@ is an error.
 
 ### 2. NCrontab
 
-- Same as Unix, plus seconds. Sunday is always 0.
+- Same as Unix, plus seconds and the 1st to 5th weekday of the month. Sunday is always 0.
 - NCrontab silently accepts wrapped ranges and oversized steps with the wrong meaning, so HumanCron
   must never emit them.
 - Same time zone conversion and warning as Unix.
@@ -188,18 +246,24 @@ is an error.
 
 ### 4. Quartz
 
-- Use a cron trigger whenever cron is exact. Otherwise use a calendar interval when that is exact.
-  Otherwise return an error.
-- Calendar intervals cover `every 2 weeks on friday`, `every 45 minutes`, `every 10 days`,
-  `every 5 months on the 15th` and `every 2 years on april 10`.
-- Always set `PreserveHourOfDayAcrossDaylightSavings(true)`. Measured: 9am stays 9am, and a time
-  skipped by the spring change moves only on that day.
-- Calendar intervals by month on the 29th to 31st are errors. Measured: every 5 months from
-  January 31 moves to the 30th and never returns. The same applies to February 29 in intervals of
-  several years. A phrase that names no day keeps Quartz's own behavior, which is documented.
-- Errors: a calendar interval combined with several weekdays, hour or minute lists and ranges, month
-  limits, year limits, last day, nth weekday or nearest weekday.
-- A calendar interval needs a start time, but `ToQuartzSchedule` returns only a schedule. It succeeds
+Quartz has three native forms. Use the first one that says the phrase exactly, otherwise return an
+error.
+
+1. **Cron trigger**, whenever cron is exact.
+2. **Recurrence rule** (RFC 5545, `RecurrenceScheduleBuilder`, in Quartz since 4.0.0) for uneven
+   intervals of days, weeks, months and years. Measured: it keeps the hour when clocks change, and
+   runs `every 2 weeks on friday`, `every 2 weeks on monday,thursday`, `every 2 weeks on weekdays`,
+   `every 2 weeks on monday in january`, `every 5 months on 3rd friday` and `every 10 days`. Weeks
+   start on Sunday (`WKST=SU`), as in cron.
+3. **Calendar interval** for uneven intervals of seconds, minutes and hours, such as
+   `every 45 minutes`. Measured: recurrence rules misplace these when clocks change.
+
+- `every 5 months on 31` skips months without a 31st, like cron. Quartz fails on February 29 with an
+  interval of several years, so that is an error.
+- A year limit on an uneven interval of days, weeks or months starts the trigger in that year and ends
+  the recurrence rule with `UNTIL`. Measured: it stops as expected. Calendar intervals have no end, so
+  a year limit on uneven seconds, minutes or hours is an error; relaxed drops the year.
+- An uneven interval needs a start time, but `ToQuartzSchedule` returns only a schedule. It succeeds
   with a warning that points to `CreateTriggerBuilder`. It must not be an error, because callers use
   it to validate what a user typed.
 - The user's zone is stored with the trigger, so nothing is converted and no warning is needed.
@@ -212,6 +276,8 @@ is an error.
 ## Tests
 
 - Matrix per platform: phrase, expected output or expected error reason.
+- The same for relaxed, with the expected warning. Every phrase the parser accepts must succeed in
+  relaxed on every target, and every difference from strict must carry a warning.
 - Run every accepted output through the platform's real engine and compare consecutive fire times,
   in New York and in Phoenix. Unix output is limited to syntax whose meaning all engines share, so
   it is checked with the 5-field Hangfire parser.
@@ -219,14 +285,14 @@ is an error.
 - Rows that assume the old defaults change with this spec (`every week`, `every 3 months`,
   `every 2 years`). Existing tests that require a calendar interval for `every month` change too.
 - `INTEGRATION.md` has clock changes for Quartz backwards. Measured: cron triggers keep the hour, and
-  calendar intervals drift unless `PreserveHourOfDayAcrossDaylightSavings` is set.
+  calendar intervals of a day or more drift by default.
 - Cover the fluent builder and `MinInterval`. From reading the code, `every 5 minutes on monday`
   counts as a daily schedule and passes a 15 minute floor; this needs a test first.
 
 ## Delivery
 
 One branch and one release, in this order: package updates, error reasons, parser, Unix, NCrontab,
-Hangfire, Quartz, cron to text, documentation. Each platform is finished with its matrix green
+Hangfire, Quartz, relaxed mode, cron to text, documentation. Each platform is finished with its matrix green
 before the next one starts.
 
 Suggested version: 0.11.0, marked as breaking. No compatibility layer. The release notes list the
