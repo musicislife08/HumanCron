@@ -37,17 +37,17 @@ internal sealed partial class MarkdownDocument
         for (var index = 0; index < lines.Count; index++)
         {
             var start = index;
-            if (lines[index].StartsWith("```", StringComparison.Ordinal))
+            if (Fence().Match(lines[index]) is { Success: true } fence)
             {
-                while (++index < lines.Count && !lines[index].StartsWith("```", StringComparison.Ordinal))
+                while (++index < lines.Count && !lines[index].TrimStart().StartsWith(fence.Groups["fence"].Value, StringComparison.Ordinal))
                 {
                 }
 
-                blocks.Add(new MarkdownCodeBlock(start + 1, lines[start][3..].Trim(), string.Join('\n', lines.Take(index).Skip(start + 1))));
+                blocks.Add(new MarkdownCodeBlock(start + 1, fence.Groups["language"].Value, string.Join('\n', lines.Take(index).Skip(start + 1))));
             }
-            else if (lines[index].StartsWith('|'))
+            else if (IsRow(lines[index]))
             {
-                while (index + 1 < lines.Count && lines[index + 1].StartsWith('|'))
+                while (index + 1 < lines.Count && IsRow(lines[index + 1]))
                 {
                     index++;
                 }
@@ -64,7 +64,13 @@ internal sealed partial class MarkdownDocument
         return new MarkdownDocument { Tables = tables, CodeBlocks = blocks, Prose = prose };
     }
 
+    /// <summary>Also inside of a list, where it is indented</summary>
+    private static bool IsRow(string line) => line.TrimStart().StartsWith('|');
+
     private static IReadOnlyList<string> Cells(string row) => row.Trim().Trim('|').Split('|').Select(cell => cell.Trim()).ToList();
+
+    [GeneratedRegex(@"^\s*(?:[-*>]\s+)*(?<fence>```|~~~)\s*(?<language>.*?)\s*$")]
+    private static partial Regex Fence();
 
     [GeneratedRegex("`([^`]+)`")]
     private static partial Regex CodeSpan();

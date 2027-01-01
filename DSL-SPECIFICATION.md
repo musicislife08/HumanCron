@@ -55,13 +55,16 @@ Cron starts counting again in each field. An interval is exact in cron only when
 | Days, weeks, years | 1 |
 | Months | 1, 2, 3, 4, 6, 12 |
 
+With a day of the week, 7 days are a week: `every 7 days on monday` is every Monday. `every 7 days` alone does not say on which day to start.
+
 Unix, NCrontab and Hangfire refuse the others in strict mode. Quartz can run them, but not with a cron trigger:
 
 | Phrase | Unix | NCrontab | Hangfire | Quartz |
 | --- | --- | --- | --- | --- |
 | `every 45 minutes`, `every 90 minutes`, `every 5 hours` | refused | refused | refused | calendar interval |
 | `every 45 minutes at 9am` | refused | refused | refused | calendar interval |
-| `every 2 days`, `every 10 days`, `every 48 hours` | refused | refused | refused | recurrence rule |
+| `every 2 days`, `every 7 days`, `every 10 days`, `every 48 hours` | refused | refused | refused | recurrence rule |
+| `every 7 days on monday` | `0 0 * * 1` | `0 0 0 * * 1` | `0 0 * * 1` | `0 0 0 ? * MON` |
 | `every 2 weeks`, `every 2 weeks on monday,thursday` | refused | refused | refused | recurrence rule |
 | `every 2 weeks on friday in january`, `every 2 weeks on friday in year 2027` | refused | refused | refused | recurrence rule |
 | `every 5 months on the 15th`, `every 2 years on april 10` | refused | refused | refused | recurrence rule |
@@ -93,12 +96,15 @@ If you want what `*/2` does in cron, say the range in which it counts. The count
 | Both | `every day at hours 9,17 at minutes 30` | `30 9,17 * * *` | `0 30 9,17 * * ?` |
 | A range of minutes | `every hour between minutes 0 and 30` | `0-30 * * * *` | `0 0-30 * * * ?` |
 
-With an interval of minutes or hours, a time says where the count starts. It does not limit the schedule to that time:
+With an interval of several minutes or hours, a time says where the count starts. It does not limit the schedule to that time. With `every hour`, it can only say the minute:
 
 | Phrase | Unix | Quartz |
 | --- | --- | --- |
 | `every 6 hours at 2pm` | `0 2,8,14,20 * * *` | `0 0 2,8,14,20 * * ?` |
 | `every 30 minutes at 9:10am` | `10,40 * * * *` | `0 10,40 * * * ?` |
+| `every hour at 9:30am` | `30 * * * *` | `0 30 * * * ?` |
+
+`every hour at 9am` and `every minute at 9am` are refused, because the time would change nothing. See [Phrases that miss a detail](#phrases-that-miss-a-detail).
 
 ### Windows of hours
 
@@ -131,6 +137,7 @@ A window can go past midnight, past the end of an hour or past the end of a mont
 | `every monday between 10pm and 6am` | `every monday at hours 0-6,22,23` | The second half of the night is on Tuesday |
 | `every day between the 25th and 5th in january` | `every month on the 1-5,25-31 in january` | The days after the 31st are in February |
 | `every day at hours 9 between minutes 45 and 15` | `every day at hours 9 at minutes 0-15,45-59` | The last minutes are in the next hour |
+| `every 2 days between the 20th and 10th` | `every month on the 1st, 3rd, 5th, 7th, 9th, 20th, 22nd, 24th, 26th, 28th, 30th` | After June 30 comes July 2, but after July 30 comes August 1. Schedulers have the same dates in every month, so the list runs on both June 30 and July 1 |
 
 ## Days of the week
 
@@ -169,6 +176,15 @@ Special days work on some schedulers only. `on the last day` and `on last day` m
 | `every month on 3rd friday` | refused | `0 0 0 15-21 * 5` | `0 0 * * 5#3` | `0 0 0 ? * FRI#3` |
 
 The last day is the 1st to last day, so in January the 3rd to last day is the 29th.
+
+When the phrase names months that always have the same length, the last day is a date, which every scheduler can run:
+
+| Phrase | Unix | NCrontab | Hangfire | Quartz |
+| --- | --- | --- | --- | --- |
+| `every month on last day in june` | `0 0 30 6 *` | `0 0 0 30 6 *` | `0 0 L 6 *` | `0 0 0 L 6 ?` |
+| `every month on last day in march,june,september,december` | refused | refused | `0 0 L 3,6,9,12 *` | `0 0 0 L 3,6,9,12 ?` |
+
+`every 3 months on last day` is the end of January, April, July and October. For the ends of quarters, write `every month on last day in march,june,september,december`.
 
 Months without the day are skipped, with a `SkipsDates` warning:
 
@@ -227,15 +243,18 @@ Text that does not start with `every` or `on` is refused too, such as `between m
 
 ### Phrases that miss a detail
 
-Strict mode asks for the detail. Relaxed mode picks the first day that fits, with a warning.
+The reason is `NotSupportedByTarget`. Strict mode asks for the detail. Relaxed mode picks the first day that fits, and leaves out a time that changes nothing, with a warning.
 
 | Phrase | Write instead | Why |
 | --- | --- | --- |
 | `every month on monday` | `every month on 1st monday` | Which Monday? |
+| `every month on monday at 9am` | `every month on 1st monday at 9am` | Which Monday? |
 | `every month on weekdays` | `every month on the 1st` | Which weekday? |
 | `every year on monday` | `every year on 1st monday in january` | Which Monday of which month? |
 | `every month in january` | `every month on the 1st in january`, `every day in january` | The 1st, or every day? |
-| `every year on last day` | `every year on december 31st` | The last day of which month? |
+| `every year on last day` | `every year on last day in december` | The last day of which month? |
+| `every hour at 9am` | `every day at 9am` | Once a day, or 24 times? |
+| `every minute at 9am` | `every day at 9am`, `every minute at hours 9` | Once a day, or in every minute of that hour? |
 
 ### Parts that do not go together
 
@@ -261,6 +280,8 @@ Relaxed mode accepts what a scheduler cannot run and uses the closest schedule. 
 | `every month on the 31st` | `0 0 28 * *` | `0 0 L * *` | `0 0 0 L * ?` |
 | `every month on last friday` | `0 0 28 * *` | `0 0 * * 5L` | `0 0 0 ? * FRIL` |
 | `every month on monday` | `0 0 1 * *` | `0 0 * * 1#1` | `0 0 0 ? * MON#1` |
+| `every hour at 9am` | `0 * * * *` | `0 * * * *` | `0 0 * * * ?` |
+| `every 3 days between the 25th and 5th` | `0 0 3,25,28,31 * *` | `0 0 3,25,28,31 * *` | `0 0 0 3,25,28,31 * ?` |
 | `every 30 minutes between 9am and 5pm` | `*/30 9-16 * * *` | `*/30 9-16 * * *` | `0 */30 9-16 * * ?` |
 | `every monday between 10pm and 6am` | `0 0-6,22,23 * * 1` | `0 0-6,22,23 * * 1` | `0 0 0-6,22,23 ? * MON` |
 

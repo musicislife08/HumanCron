@@ -15,8 +15,11 @@ namespace HumanCron.Tests.Documentation;
 ///   "Server" and "Reader" have time zones.
 /// - Other headers must be one of <see cref="FreeHeaders"/>.
 ///
-/// In C# samples, a comment after a conversion has the result in quotes, or "Error" with the reason. Phrases in other text must work on at least
-/// one scheduler, or be in a table that says they are refused.
+/// <see cref="DocumentedSample"/> checks the C# samples. Phrases in other text must work on at least one scheduler, or be in a table that says they are
+/// refused. A long text in quotes must be a message of one of the samples.
+///
+/// NOT checked, so read these when something changes: statements in normal text ("it cannot run every 2 days"), the columns in <see cref="FreeHeaders"/>, tables
+/// without phrases or cron, and the free comments that <see cref="DocumentedSample"/> lists. ARCHITECTURE.md and the release notes are not read at all.
 /// </summary>
 [TestFixture]
 public partial class DocumentedExamplesTests
@@ -52,7 +55,19 @@ public partial class DocumentedExamplesTests
     [TestCaseSource(nameof(Samples))]
     public void Sample_SaysWhatHappens(object documented)
     {
-        var faults = CheckSample((MarkdownCodeBlock)documented).ToList();
+        var faults = new DocumentedSample((MarkdownCodeBlock)documented).Faults;
+        Assert.That(faults, Is.Empty, string.Join('\n', faults));
+    }
+
+    [Test]
+    public void QuotedMessages_AreReal([ValueSource(nameof(Documents))] string name)
+    {
+        var document = MarkdownDocument.Load(name);
+        var messages = document.CodeBlocks.Where(block => block.Language == "csharp").SelectMany(block => new DocumentedSample(block).Messages).ToList();
+        var faults = document.Prose.SelectMany(line => QuotedMessage().Matches(line.Text).Select(quoted => (line.Line, Text: quoted.Groups["text"].Value)))
+            .Where(quoted => !messages.Any(message => message == quoted.Text || message.EndsWith($": {quoted.Text}", StringComparison.Ordinal)))
+            .Select(quoted => $"{name}:{quoted.Line}: no sample has the message \"{quoted.Text}\"").ToList();
+
         Assert.That(faults, Is.Empty, string.Join('\n', faults));
     }
 
@@ -61,11 +76,10 @@ public partial class DocumentedExamplesTests
     {
         var document = MarkdownDocument.Load(name);
         var unread = document.Tables.Where(table => !table.Has("Phrase") && !table.Has("Text"))
-            .Where(table => table.Rows.Any(row => MarkdownDocument.CodeSpans(row[0]).Any(IsPhrase)))
+            .Where(table => table.Rows.Any(row => row.Any(cell => MarkdownDocument.CodeSpans(cell).Any(IsPhrase))))
             .Select(table => $"{name}:{table.Line}: a table with phrases needs the header \"Phrase\"");
         var blocks = document.CodeBlocks.Where(block => block.Language is not ("csharp" or "bash"))
-            .Where(block => block.Text.Split('\n').Any(line => IsPhrase(line.Trim().Trim('"')) || line.Contains('→')))
-            .Select(block => $"{name}:{block.Line}: put examples into a table, which can be checked");
+            .Select(block => $"{name}:{block.Line}: no check reads a block of \"{block.Language}\". Use csharp or bash, and put examples into a table");
 
         Assert.That(unread.Concat(blocks), Is.Empty);
         Assert.That(document.Tables.Count(table => table.Has("Phrase") || table.Has("Text")), Is.GreaterThan(0), "No table with examples");
@@ -203,68 +217,6 @@ public partial class DocumentedExamplesTests
         DateTimeZone Zone(string name) => table.Has(name) ? DateTimeZoneProviders.Tzdb[row[table.Column(name)].Trim('`')] : DateTimeZone.Utc;
     }
 
-    private static IEnumerable<string> CheckSample(MarkdownCodeBlock block)
-    {
-        var zones = ZoneVariable().Matches(block.Text).ToDictionary(match => match.Groups["name"].Value, match => DateTimeZoneProviders.Tzdb[match.Groups["id"].Value]);
-
-        foreach (Match literal in PhraseLiteral().Matches(block.Text))
-        {
-            var start = Math.Max(block.Text.LastIndexOf(";", literal.Index, StringComparison.Ordinal), block.Text.LastIndexOf("\n\n", literal.Index, StringComparison.Ordinal));
-            var end = block.Text.IndexOf(';', literal.Index);
-            var statement = block.Text[(start + 1)..(end < 0 ? block.Text.Length : end)];
-            var line = end < 0 ? "" : block.Text[end..].Split('\n')[0];
-            var scheduler = Scheduler(statement);
-            var phrase = literal.Groups["phrase"].Value;
-            var results = (scheduler is null ? DocumentedScheduler.All : [scheduler]).Select(target => target.ToSchedule(phrase, Options(statement))).ToList();
-
-            if (ErrorComment().Match(line) is { Success: true } error)
-            {
-                if (results.Any(result => result.Reason?.ToString() != error.Groups["reason"].Value))
-                {
-                    yield return $"{phrase}: {results[0]}";
-                }
-            }
-            else if (ResultComment().Match(line) is { Success: true } comment ? results[0].Text != comment.Groups["text"].Value : results.All(result => result.Text is null))
-            {
-                yield return $"{phrase}: {results[0]}";
-            }
-        }
-
-        foreach (Match call in CronCall().Matches(block.Text))
-        {
-            var cron = call.Groups["cron"].Value;
-            var scheduler = cron.Contains('?') ? DocumentedScheduler.Quartz : cron.Split(' ').Length == 6 ? DocumentedScheduler.NCrontab : DocumentedScheduler.Unix;
-            var reader = zones.Where(zone => call.Groups["rest"].Value.Contains(zone.Key)).Select(zone => zone.Value).LastOrDefault(DateTimeZone.Utc);
-            var result = scheduler.ToText(cron, DateTimeZone.Utc, reader);
-            if (result.Text != call.Groups["text"].Value)
-            {
-                yield return $"{cron}: {result}";
-            }
-        }
-
-        ScheduleParserOptions Options(string statement)
-        {
-            var settings = statement.Contains("options") ? block.Text : statement;
-            var floor = MinInterval().Match(settings);
-            return new ScheduleParserOptions
-            {
-                TimeZone = zones.Where(zone => settings.Contains($"TimeZone = {zone.Key}") || statement.Contains($", {zone.Key}")).Select(zone => zone.Value)
-                    .FirstOrDefault(DateTimeZone.Utc),
-                Mode = settings.Contains("TranslationMode.Relaxed") ? TranslationMode.Relaxed : TranslationMode.Strict,
-                MinInterval = floor.Success ? TimeSpan.FromMinutes(int.Parse(floor.Groups["minutes"].Value)) : null
-            };
-        }
-    }
-
-    private static DocumentedScheduler? Scheduler(string statement) => statement switch
-    {
-        _ when statement.Contains("ToCron(") => DocumentedScheduler.Unix,
-        _ when statement.Contains("ToNCrontab(") => DocumentedScheduler.NCrontab,
-        _ when statement.Contains("ToHangfireCron(") || statement.Contains("RecurringJobExtensions.") => DocumentedScheduler.Hangfire,
-        _ when statement.Contains("ToQuartzSchedule(") || statement.Contains("CreateTriggerBuilder(") => DocumentedScheduler.Quartz,
-        _ => null
-    };
-
     private static DocumentedScheduler? FindScheduler(string header) =>
         DocumentedScheduler.All.SingleOrDefault(scheduler => header == scheduler.Name || header == $"{scheduler.Name} relaxed");
 
@@ -273,21 +225,6 @@ public partial class DocumentedExamplesTests
     [GeneratedRegex("^(every|on) [a-z0-9]")]
     private static partial Regex PhraseStart();
 
-    [GeneratedRegex("(?<!//.*)\"(?<phrase>(?:every|on) [^\"]+)\"")]
-    private static partial Regex PhraseLiteral();
-
-    [GeneratedRegex("^;\\s*// \"(?<text>[^\"]+)\"")]
-    private static partial Regex ResultComment();
-
-    [GeneratedRegex("^;\\s*// Error, (?<reason>[A-Za-z]+)")]
-    private static partial Regex ErrorComment();
-
-    [GeneratedRegex("ToNaturalLanguage\\(\"(?<cron>[^\"]+)\"(?<rest>[^;]*);\\s*// \"(?<text>[^\"]+)\"")]
-    private static partial Regex CronCall();
-
-    [GeneratedRegex("var (?<name>\\w+) = DateTimeZoneProviders\\.Tzdb\\[\"(?<id>[^\"]+)\"\\]")]
-    private static partial Regex ZoneVariable();
-
-    [GeneratedRegex("MinInterval = TimeSpan\\.FromMinutes\\((?<minutes>\\d+)\\)")]
-    private static partial Regex MinInterval();
+    [GeneratedRegex("\"(?<text>[A-Z][^\"]{29,})\"")]
+    private static partial Regex QuotedMessage();
 }

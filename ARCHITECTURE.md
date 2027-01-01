@@ -33,7 +33,7 @@ phrase
   CronRenderer             the plainest text for one scheduler                    cron text
 ```
 
-- `PhraseReader` reads clauses from left to right with the patterns in `ClausePatterns`. `PhraseRules` decides what they mean together and refuses contradictions.
+- `PhraseReader` reads clauses from left to right with the patterns in `ClausePatterns`. `PhraseRules` decides what they mean together and refuses contradictions. Phrases that are understood but leave something open, such as `every month on monday`, are refused by `CompileRules`, which knows the scheduler and keeps the whole phrase in its suggestion.
 - `CronSchedule` is independent of any scheduler: times, months, a year, and a day rule from `Cron/Days`. `HasSameFireTimes` compares two schedules by when they run, not by how they are written.
 - `CronDialect` describes one scheduler as data: its fields, its names, and which days it knows. A new part of the language must be handled by the renderer for every dialect, or a test fails.
 - `CronTranslator` runs these steps for Unix, NCrontab and Hangfire. Hangfire stores the zone with the job, so nothing is moved.
@@ -78,6 +78,6 @@ For triggers, `QuartzExplainer` does the same. `RecurrenceRuleReader` reads the 
 | `Matrix` | Phrases and their exact output for each scheduler, and cron with its text |
 | `Engines` | Wrappers for the real schedulers, used by most other tests |
 | `Cron`, `Quartz` | The model, and large sweeps of combined and random phrases that compare run times |
-| `Documentation` | Every example in the README, the DSL specification and the integration guide |
+| `Documentation` | The phrases, tables and samples in the README, the DSL specification and the integration guide. Statements in normal text, columns that explain, and the release notes are not checked |
 
 No Unix cron runs on .NET, so Unix text runs through Hangfire's parser, which reads this syntax the same way. The rules for Unix come from the crontab(5) manual.

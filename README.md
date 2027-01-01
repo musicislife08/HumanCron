@@ -60,7 +60,7 @@ Messages are written for the person who typed the phrase, so you can show them a
 | Error reason | What it says |
 | --- | --- |
 | `NotUnderstood` | The text is not a valid phrase, or not valid cron |
-| `NotSupportedByTarget` | The text is valid, but this scheduler cannot run it, or no phrase describes this cron |
+| `NotSupportedByTarget` | The text is valid, but this scheduler cannot run it, it leaves something open, such as which Monday of the month, or no phrase describes this cron |
 | `BelowMinInterval` | The schedule runs more often than you allow |
 
 With dependency injection, call `services.AddHumanCron()` once. It registers the converters of every HumanCron package that is installed. See the [integration guide](INTEGRATION.md).

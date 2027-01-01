@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <PackageId>HumanCron</PackageId>
-    <Description>Turns plain language such as "every weekday at 9am" into Unix cron, and explains cron in plain language. The result is exactly what the phrase says, or an error that says what to write instead. Relaxed mode gives the closest schedule with a warning. Moves times between the time zones of the user and the server, and warns when clock changes move the run time. Also converts between text and durations. Packages for NCrontab, Hangfire and Quartz.NET are separate.</Description>
+    <Description>Turns plain language such as "every weekday at 9am" into Unix cron, and explains cron in plain language. The result is exactly what the phrase says, or an error that says what is wrong and, where possible, what to write instead. Relaxed mode gives the closest schedule with a warning. Moves times between the time zones of the user and the server, and warns when clock changes move the run time. Also converts between text and durations. Packages for NCrontab, Hangfire and Quartz.NET are separate.</Description>
     <PackageIcon>logo-icon.png</PackageIcon>
   </PropertyGroup>
 
