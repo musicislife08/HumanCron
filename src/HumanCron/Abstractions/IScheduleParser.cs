@@ -1,3 +1,4 @@
+using HumanCron.Cron;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
@@ -35,6 +36,7 @@ internal interface IScheduleParser
     /// </summary>
     /// <param name="naturalLanguage">Natural language schedule description (e.g., "30m", "1d at 2pm")</param>
     /// <param name="options">Parser options including timezone</param>
+    /// <param name="target">Where the phrase will run, so that errors suggest only what works there. Null when that is not known.</param>
     /// <returns>Success with ScheduleSpec if parsing succeeded, Error with message if parsing failed</returns>
-    ParseResult<ScheduleSpec> Parse(string naturalLanguage, ScheduleParserOptions options);
+    ParseResult<ScheduleSpec> Parse(string naturalLanguage, ScheduleParserOptions options, SuggestionTarget? target = null);
 }

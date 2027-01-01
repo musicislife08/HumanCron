@@ -35,7 +35,7 @@ public class ShiftedFireTimesTests
         {
             var schedule = RandomSchedule(random);
             var zones = random.GetItems(Zones, 2);
-            if (CronZoneShifter.Shift(schedule, zones[0], zones[1], start) is not ParseResult<CronSchedule>.Success(var shifted))
+            if (CronZoneShifter.Shift(schedule, zones[0], zones[1], start, CronDialect.Unix) is not ParseResult<CronSchedule>.Success(var shifted))
             {
                 refused++;
                 continue;

@@ -1,5 +1,6 @@
 using HumanCron.Abstractions;
 using HumanCron.Converters.Unix;
+using HumanCron.Cron;
 using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
@@ -19,7 +20,7 @@ internal sealed class SpecTranslator(IClock clock, DateTimeZone server)
 
     private sealed class FixedParser(ScheduleSpec spec) : IScheduleParser
     {
-        public ParseResult<ScheduleSpec> Parse(string naturalLanguage, ScheduleParserOptions options) =>
+        public ParseResult<ScheduleSpec> Parse(string naturalLanguage, ScheduleParserOptions options, SuggestionTarget? target = null) =>
             new ParseResult<ScheduleSpec>.Success(spec);
     }
 }

@@ -81,16 +81,16 @@ public class CronZoneShifterTests
         Assert.Multiple(() =>
         {
             Assert.That(UnixConverting.Refuse("every month on the 28th at 11pm", Phoenix), Is.EqualTo(
-                "11pm in America/Phoenix is 6am the next day on the server (UTC), and this scheduler cannot move these days to the next day. " +
+                "11pm in America/Phoenix is 6am the next day on the server (UTC), and Unix cron cannot move these days to the next day. " +
                 "Use only times before 5pm, which are on the same day in both places."));
             Assert.That(UnixConverting.Refuse("every month", Chicago, Phoenix), Is.EqualTo(
-                "12am in America/Chicago is 11pm the day before on the server (America/Phoenix), and this scheduler cannot move these days to the day before. " +
+                "12am in America/Chicago is 11pm the day before on the server (America/Phoenix), and Unix cron cannot move these days to the day before. " +
                 "Use only times from 1am on, which are on the same day in both places."));
             Assert.That(UnixConverting.Refuse("every monday at hours 9,20", Phoenix), Is.EqualTo(
-                "8pm in America/Phoenix is 3am the next day on the server (UTC), but 9am is still on the same day, and this scheduler cannot do both. " +
+                "8pm in America/Phoenix is 3am the next day on the server (UTC), but 9am is still on the same day, and Unix cron cannot do both. " +
                 "Use only times before 5pm, which are on the same day in both places."));
             Assert.That(UnixConverting.Refuse("every monday at hours 9,23", "Pacific/Niue", "Pacific/Kiritimati"), Is.EqualTo(
-                "9am in Pacific/Niue is 10am the next day on the server (Pacific/Kiritimati), but 11pm is 2 days later, and this scheduler cannot do both."));
+                "9am in Pacific/Niue is 10am the next day on the server (Pacific/Kiritimati), but 11pm is 2 days later, and Unix cron cannot do both."));
             Assert.That(UnixConverting.Refuse("every 15 minutes on monday", Kolkata), Does.EndWith(
                 "Use only times from 5:30am on, which are on the same day in both places, and the same minute in every hour."));
         });
@@ -107,7 +107,7 @@ public class CronZoneShifterTests
     {
         Assert.That(UnixConverting.Refuse("every 15 minutes between hours 9 and 16", Kolkata), Is.EqualTo(
             "The clocks in Asia/Kolkata and on the server (UTC) are 5 hours and 30 minutes apart, so some of these runs fall in a different hour " +
-            "than the others on the server, and this scheduler needs the same minutes in every hour. " +
+            "than the others on the server, and Unix cron needs the same minutes in every hour. " +
             "It works when every run uses the same minute, for example minute 0 of each hour."));
         UnixConverting.Accept("every hour between hours 9 and 16", Kolkata);
 
@@ -123,7 +123,7 @@ public class CronZoneShifterTests
 
         Assert.That(message, Is.EqualTo(
             "The clocks in Africa/Monrovia and on the server (UTC) are 44 minutes and 30 seconds apart, " +
-            "and this scheduler can only move a schedule by whole minutes."));
+            "and Unix cron can only move a schedule by whole minutes."));
     }
 
     [Test]
@@ -145,7 +145,7 @@ public class CronZoneShifterTests
         var schedule = Compiling.Accept("every 4 days between the 26th and 4th in january at 11pm");
 
         var shifted = CronZoneShifter.Shift(
-            schedule, DateTimeZoneProviders.Tzdb[Phoenix], DateTimeZone.Utc, UnixConverting.Now);
+            schedule, DateTimeZoneProviders.Tzdb[Phoenix], DateTimeZone.Utc, UnixConverting.Now, CronDialect.Unix);
 
         Assert.That(
             ((ParseResult<CronSchedule>.Success)shifted).Value.Day,
@@ -158,7 +158,7 @@ public class CronZoneShifterTests
         var schedule = Compiling.Accept("every month on last day at 11pm in year 2027");
 
         var shifted = CronZoneShifter.Shift(
-            schedule, DateTimeZoneProviders.Tzdb[NewYork], DateTimeZoneProviders.Tzdb["America/Detroit"], UnixConverting.Now);
+            schedule, DateTimeZoneProviders.Tzdb[NewYork], DateTimeZoneProviders.Tzdb["America/Detroit"], UnixConverting.Now, CronDialect.Unix);
 
         Assert.That(((ParseResult<CronSchedule>.Success)shifted).Value, Is.EqualTo(schedule));
     }

@@ -59,7 +59,7 @@ public class CronRendererTests
         Assert.That(Render(Midnight with { Minutes = (CronField)minutes }, CronDialect.Unix), Is.EqualTo($"{text} 0 * * *"));
 
     [TestCase("every 30 seconds", "Unix cron cannot use seconds. It can only start a job on the full minute.")]
-    [TestCase("every day at 12pm in year 2027", "Unix cron cannot run only in the year 2027, because it has no years. Without the year, this would run every year.")]
+    [TestCase("every day at 12pm in year 2027", "Unix cron cannot run only in the year 2027. It has no years, so every schedule repeats each year.")]
     [TestCase("every month on last day", "Unix cron cannot run on the last day of the month. It only knows dates, such as the 15th, and weekdays, such as every Friday.")]
     [TestCase("every month on 3rd to last day", "Unix cron cannot run on the 3rd to last day of the month. It only knows dates, such as the 15th, and weekdays, such as every Friday.")]
     [TestCase("every month on last weekday", "Unix cron cannot run on the last weekday of the month. It only knows dates, such as the 15th, and weekdays, such as every Friday.")]

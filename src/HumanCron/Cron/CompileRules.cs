@@ -15,14 +15,22 @@ internal static class CompileRules
     /// <summary>
     /// The first problem, or null when <see cref="CronScheduleBuilder"/> can build the schedule
     /// </summary>
-    public static CompileRefusal? FindProblem(ScheduleSpec spec) =>
+    public static CompileRefusal? FindProblem(ScheduleSpec spec, SuggestionTarget target) =>
         FindUnusablePart(spec)
-        ?? FindDayAndWeekday(spec)
-        ?? FindMissingDay(spec)
+        ?? FindDayAndWeekday(spec, target)
+        ?? FindMissingDay(spec, target)
         ?? FindUnusedTime(spec)
         ?? FindMonthsChosenTwice(spec)
-        ?? (IsEven(spec) ? null : IntervalAdvice.Refuse(spec))
-        ?? FindProblemInResult(spec, CronScheduleBuilder.Build(spec));
+        ?? (IsEven(spec) ? null : IntervalAdvice.Refuse(spec, target.Name))
+        ?? FindProblemInResult(spec, CronScheduleBuilder.Build(spec), target);
+
+    /// <summary>
+    /// A message about a part of a refused phrase that the target lacks, which is then the better reason
+    /// </summary>
+    public static string? FindUnsupportedPart(ScheduleSpec spec, SuggestionTarget target) =>
+        target.Dialect is { } dialect && FindUnusablePart(spec) is null
+            ? CronRenderer.FindUnsupportedPart(CronScheduleBuilder.Build(spec), dialect)
+            : null;
 
     /// <summary>
     /// Parts that are incomplete or given twice. The parser never produces these, but a part must not be
@@ -53,7 +61,7 @@ internal static class CompileRules
         if ((spec.IsNearestWeekday && spec is { IsLastDay: false, DayOfMonth: null }) ||
             (spec.DayOfWeek is null && (spec.IsLastDayOfWeek || spec.NthOccurrence.HasValue)))
         {
-            return CompileRefusal.WithoutSuggestion("The day is incomplete. Say which day it is, for example \"on last friday\".");
+            return CompileRefusal.WithoutSuggestion("The day is incomplete. Say which day it is.");
         }
 
         var ofMonth = DayRuleReader.OfMonth(spec).Count;
@@ -98,7 +106,7 @@ internal static class CompileRules
     /// <summary>
     /// Some schedulers run when both match, others when either does
     /// </summary>
-    private static CompileRefusal? FindDayAndWeekday(ScheduleSpec spec)
+    private static CompileRefusal? FindDayAndWeekday(ScheduleSpec spec, SuggestionTarget target)
     {
         if (PhraseWriter.Day(spec) is not { } day)
         {
@@ -109,7 +117,7 @@ internal static class CompileRules
         {
             var problem = $"\"{day}\" and \"{weekdays}\" both say which day to run, and schedulers disagree about what that means.";
 
-            return FindWeekOfMonth(spec) is { } nth
+            return target.HasNthWeekday && FindWeekOfMonth(spec) is { } nth
                 ? new CompileRefusal(problem, "Use", [nth])
                 : new CompileRefusal(problem, "Use only one of them, for example", [WithoutWeekdays(Daily(spec)), WithoutDay(spec)]);
         }
@@ -138,7 +146,7 @@ internal static class CompileRules
     /// <summary>
     /// "every month on monday", "every month in january" and "every year on last day" leave open which day
     /// </summary>
-    private static CompileRefusal? FindMissingDay(ScheduleSpec spec)
+    private static CompileRefusal? FindMissingDay(ScheduleSpec spec, SuggestionTarget target)
     {
         if (spec.Unit is not (IntervalUnit.Months or IntervalUnit.Years))
         {
@@ -153,7 +161,8 @@ internal static class CompileRules
                 : null;
 
             return new CompileRefusal(
-                $"\"{interval}\" and \"on {weekdays}\" do not say which {weekdays} to run on.",
+                $"\"{interval}\" and \"on {weekdays}\" do not say which {weekdays} to run on" +
+                (target.HasNthWeekday ? "." : $", and {target.Name} cannot pick one."),
                 "Use for example",
                 single is null ? [] : [single with { NthOccurrence = 1 }, single with { IsLastDayOfWeek = true }]);
         }
@@ -232,8 +241,8 @@ internal static class CompileRules
         _ => spec.Interval == 1
     };
 
-    private static CompileRefusal? FindProblemInResult(ScheduleSpec spec, CronSchedule schedule) =>
-        FindDateThatNeverOccurs(spec, schedule) ?? FindRunAfterClosingHour(spec, schedule);
+    private static CompileRefusal? FindProblemInResult(ScheduleSpec spec, CronSchedule schedule, SuggestionTarget target) =>
+        FindDateThatNeverOccurs(spec, schedule) ?? FindRunAfterClosingHour(spec, schedule, target);
 
     private static CompileRefusal? FindDateThatNeverOccurs(ScheduleSpec spec, CronSchedule schedule)
     {
@@ -257,7 +266,7 @@ internal static class CompileRules
     /// <summary>
     /// "every 30 minutes between 9am and 5pm" must not run at 5:30pm, but cron only knows whole hours
     /// </summary>
-    private static CompileRefusal? FindRunAfterClosingHour(ScheduleSpec spec, CronSchedule schedule)
+    private static CompileRefusal? FindRunAfterClosingHour(ScheduleSpec spec, CronSchedule schedule, SuggestionTarget target)
     {
         if (spec is not { EndsOnTheHour: true, HourStart: { } start, HourEnd: { } end } || !schedule.Hours.Values(0, 23).Contains(end))
         {
@@ -272,7 +281,7 @@ internal static class CompileRules
 
         return late is { } time
             ? new CompileRefusal(
-                $"This scheduler would also run at {PhraseText.Time(time)}, because it can only stop at the end of an hour.",
+                $"{target.Name} would also run at {PhraseText.Time(time)}, because it can only stop at the end of an hour.",
                 "To leave out the last hour, use",
                 start == end ? [] : [spec with { HourEnd = (end + 23) % 24, EndsOnTheHour = false }])
             {

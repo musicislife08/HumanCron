@@ -33,7 +33,9 @@ internal static class IntervalAdvice
             where CompileRules.IsEven(spec) && !IntervalUnits.CountsWholeLargerUnits(spec)
             select spec).ToList();
 
-    public static CompileRefusal Refuse(ScheduleSpec spec)
+    /// <param name="spec">The schedule with the uneven interval</param>
+    /// <param name="scheduler">The name of the target at the start of a sentence</param>
+    public static CompileRefusal Refuse(ScheduleSpec spec, string scheduler)
     {
         var simplest = IntervalUnits.InLargestUnit(spec);
 
@@ -49,7 +51,7 @@ internal static class IntervalAdvice
             IntervalUnit.Months => "it starts counting again each year",
             _ => "it cannot skip years"
         };
-        var problem = $"This scheduler cannot run something {PhraseWriter.Interval(spec)}, because {reason}.";
+        var problem = $"{scheduler} cannot run something {PhraseWriter.Interval(spec)}, because {reason}.";
 
         if (isWeekly)
         {

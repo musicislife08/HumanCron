@@ -7,20 +7,29 @@ namespace HumanCron.Cron;
 
 /// <summary>
 /// Turns a parsed phrase into exactly when it runs, or an error when cron cannot say it exactly.
-/// Knows no scheduler: a schedule with a last day, a year or seconds compiles, and the scheduler's
-/// renderer refuses what it lacks.
+/// A schedule with a last day, a year or seconds compiles for every target, and the renderer refuses what the
+/// target lacks. The target only decides what an error says and suggests.
 /// </summary>
 internal static class CronScheduleCompiler
 {
-    public static ParseResult<CronSchedule> Compile(ScheduleSpec spec)
+    /// <param name="spec">The parsed phrase</param>
+    /// <param name="target">Where it will run, or null when that is not known</param>
+    public static ParseResult<CronSchedule> Compile(ScheduleSpec spec, SuggestionTarget? target = null)
     {
+        target ??= SuggestionTarget.Any;
         spec = IntervalUnits.Simplify(spec);
-        if (CompileRules.FindProblem(spec) is not { } refusal)
+        if (CompileRules.FindProblem(spec, target) is not { } refusal)
         {
             return new ParseResult<CronSchedule>.Success(CronScheduleBuilder.Build(spec));
         }
 
-        var suggestions = refusal.Alternatives.Select(Suggest).OfType<PhraseSuggestion>().ToList();
+        // Another interval or day does not help when the target lacks a part of the phrase.
+        if (CompileRules.FindUnsupportedPart(spec, target) is { } unsupported)
+        {
+            return new ParseResult<CronSchedule>.Error(unsupported, ParseErrorReason.NotSupportedByTarget);
+        }
+
+        var suggestions = refusal.Alternatives.Select(alternative => Suggest(alternative, target)).OfType<PhraseSuggestion>().ToList();
         var message = suggestions.Count == 0
             ? refusal.Problem
             : $"{refusal.Problem} {refusal.Lead} {string.Join(" or ", suggestions.Select(suggestion => $"\"{suggestion.Phrase}\""))}.";
@@ -31,15 +40,15 @@ internal static class CronScheduleCompiler
     }
 
     /// <summary>
-    /// A phrase for the alternative, or null unless the phrase reads back as exactly that schedule.
+    /// A phrase for the alternative, or null unless it reads back as exactly that schedule and the target runs it.
     /// An alternative with a problem of its own is corrected once, when a note can say what that changes.
     /// </summary>
-    private static PhraseSuggestion? Suggest(ScheduleSpec alternative)
+    private static PhraseSuggestion? Suggest(ScheduleSpec alternative, SuggestionTarget target)
     {
         string? note = null;
-        if (CompileRules.FindProblem(alternative) is { } refusal)
+        if (CompileRules.FindProblem(alternative, target) is { } refusal)
         {
-            if (refusal.Note is null || refusal.Alternatives is not [var corrected, ..] || CompileRules.FindProblem(corrected) is not null)
+            if (refusal.Note is null || refusal.Alternatives is not [var corrected, ..] || CompileRules.FindProblem(corrected, target) is not null)
             {
                 return null;
             }
@@ -52,8 +61,9 @@ internal static class CronScheduleCompiler
         var options = new ScheduleParserOptions { TimeZone = alternative.TimeZone };
 
         return new NaturalLanguageParser().Parse(phrase, options) is ParseResult<ScheduleSpec>.Success(var read) &&
-               CompileRules.FindProblem(read) is null &&
-               CronScheduleBuilder.Build(read).HasSameFireTimes(CronScheduleBuilder.Build(alternative))
+               CompileRules.FindProblem(read, target) is null &&
+               CronScheduleBuilder.Build(read).HasSameFireTimes(CronScheduleBuilder.Build(alternative)) &&
+               target.CanRun(phrase)
             ? new PhraseSuggestion(phrase, note)
             : null;
     }

@@ -13,11 +13,11 @@ internal static class MinIntervalFloor
     /// The message when a schedule runs more often than the floor allows, or null when it is fine
     /// </summary>
     /// <param name="tightestGap">The smallest gap between two runs</param>
-    /// <param name="floor">The smallest gap allowed, or null for no limit</param>
+    /// <param name="floor">The smallest gap allowed</param>
     /// <param name="phrase">The phrase as the user wrote it</param>
-    public static string? FindViolation(TimeSpan tightestGap, TimeSpan? floor, string phrase) =>
+    public static string? FindViolation(TimeSpan tightestGap, TimeSpan floor, string phrase) =>
         tightestGap < floor
-            ? $"'{phrase}' runs more often than the minimum allowed interval of {Format(floor.Value)}"
+            ? $"'{phrase}' runs more often than the minimum allowed interval of {Format(floor)}"
             : null;
 
     /// <summary>

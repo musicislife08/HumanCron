@@ -17,7 +17,12 @@ internal static class CronZoneShifter
 {
     private const int MinutesPerDay = 24 * 60;
 
-    public static ParseResult<CronSchedule> Shift(CronSchedule schedule, DateTimeZone from, DateTimeZone to, Instant now)
+    /// <param name="schedule">The schedule in the user's zone</param>
+    /// <param name="from">The user's zone</param>
+    /// <param name="to">The server's zone</param>
+    /// <param name="now">When the phrase is converted</param>
+    /// <param name="target">The scheduler, for messages</param>
+    public static ParseResult<CronSchedule> Shift(CronSchedule schedule, DateTimeZone from, DateTimeZone to, Instant now, CronDialect target)
     {
         var difference = TimeSpan.FromSeconds(ZoneDifference.InSeconds(from, to, now));
         if (difference == TimeSpan.Zero)
@@ -28,7 +33,7 @@ internal static class CronZoneShifter
         var apart = $"The clocks in {from.Id} and on the server ({to.Id}) are {PhraseText.Duration(difference)} apart";
         if (difference.Seconds != 0)
         {
-            return Refuse($"{apart}, and this scheduler can only move a schedule by whole minutes.");
+            return Refuse($"{apart}, and {target.Name} can only move a schedule by whole minutes.");
         }
 
         var oldHours = schedule.Hours.Values(0, 23);
@@ -43,8 +48,8 @@ internal static class CronZoneShifter
             var oneMinute = schedule with { Minutes = new ValueList([oldMinutes[0]]) };
             return Refuse(
                 $"{apart}, so some of these runs fall in a different hour than the others on the server, " +
-                "and this scheduler needs the same minutes in every hour." +
-                (Shift(oneMinute, from, to, now) is ParseResult<CronSchedule>.Success
+                $"and {target.Name} needs the same minutes in every hour." +
+                (Shift(oneMinute, from, to, now, target) is ParseResult<CronSchedule>.Success
                     ? $" It works when every run uses the same minute, for example minute {oldMinutes[0]} of each hour."
                     : ""));
         }
@@ -56,7 +61,7 @@ internal static class CronZoneShifter
                 Minutes = Move(schedule.Minutes, oldMinutes, minutes, 59),
                 Day = day
             })
-            : Refuse(DescribeMidnight(times, difference, from, to));
+            : Refuse(DescribeMidnight(times, difference, from, to, target));
     }
 
     /// <summary>
@@ -115,14 +120,15 @@ internal static class CronZoneShifter
             : new ValueList(newValues);
     }
 
-    private static string DescribeMidnight(IReadOnlyList<ShiftedTime> times, TimeSpan difference, DateTimeZone from, DateTimeZone to)
+    private static string DescribeMidnight(
+        IReadOnlyList<ShiftedTime> times, TimeSpan difference, DateTimeZone from, DateTimeZone to, CronDialect target)
     {
         var crossing = times.First(time => time.Days != 0);
         var otherDay = PhraseText.OtherDay(crossing.Days);
         var problem = $"{PhraseText.Time(crossing.Original)} in {from.Id} is {PhraseText.Time(crossing.Shifted)} {otherDay} on the server ({to.Id})";
         var reason = times.FirstOrDefault(time => time.Days != crossing.Days) is { } other
-            ? $"but {PhraseText.Time(other.Original)} is {(other.Days == 0 ? "still on the same day" : PhraseText.OtherDay(other.Days))}, and this scheduler cannot do both."
-            : $"and this scheduler cannot move these days to {otherDay}.";
+            ? $"but {PhraseText.Time(other.Original)} is {(other.Days == 0 ? "still on the same day" : PhraseText.OtherDay(other.Days))}, and {target.Name} cannot do both."
+            : $"and {target.Name} cannot move these days to {otherDay}.";
 
         return $"{problem}, {reason}{SuggestTimes(times, difference)}";
     }

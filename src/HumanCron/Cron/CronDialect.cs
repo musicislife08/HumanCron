@@ -21,6 +21,11 @@ internal sealed record CronDialect(
     WeekdayStyle Weekdays,
     bool UsesQuestionMark)
 {
+    /// <summary>
+    /// The 2nd Monday is "1#2", or the Monday between the 8th and the 14th where both day fields must match
+    /// </summary>
+    public bool HasNthWeekday => HasSpecialDays || BothDayFieldsMatch;
+
     public static readonly CronDialect Unix = new(
         "Unix cron", HasSeconds: false, HasYear: false, HasSpecialDays: false, BothDayFieldsMatch: false,
         WeekdayStyle.SundayIsZero, UsesQuestionMark: false);

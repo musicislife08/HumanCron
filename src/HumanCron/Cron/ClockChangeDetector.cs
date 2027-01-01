@@ -9,11 +9,17 @@ using System.Linq;
 namespace HumanCron.Cron;
 
 /// <summary>
-/// Warns when the difference between the user's zone and the server's zone changes within a year. Text without
-/// a zone then runs at another time than the user asked for.
+/// Warns when text without a time zone will run at another time than the user asked for, because the difference
+/// between the user's zone and the server's zone changes
 /// </summary>
 internal static class ClockChangeDetector
 {
+    /// <summary>
+    /// Clocks change on other dates each year. The calendar repeats after 28 years, so every date that is ever
+    /// affected is affected within them.
+    /// </summary>
+    private static readonly NodaTime.Duration Calendar = NodaTime.Duration.FromDays(28 * 365 + 7);
+
     private static readonly NodaTime.Duration OneYear = NodaTime.Duration.FromDays(365);
 
     /// <param name="schedule">The schedule in the user's zone</param>
@@ -23,27 +29,37 @@ internal static class ClockChangeDetector
     public static ParseWarning? Detect(CronSchedule schedule, DateTimeZone user, DateTimeZone server, Instant now)
     {
         var usedDifference = ZoneDifference.InSeconds(user, server, now);
-        for (var next = NextClockChange(user, server, now); next is { } start && start < now + OneYear; next = NextClockChange(user, server, start))
+        List<string> changes = [];
+        var endOfYear = Instant.MaxValue;
+        foreach (var period in ZoneDifference.Periods(user, server, now, now + Calendar))
         {
-            var change = TimeSpan.FromSeconds(usedDifference - ZoneDifference.InSeconds(user, server, start));
-            var end = NextClockChange(user, server, start) ?? Instant.MaxValue;
+            // The first year in which something moves shows the pattern.
+            if (period.Start >= endOfYear)
+            {
+                break;
+            }
 
             // New York and Chicago change their clocks an hour apart, which is not worth a warning.
-            if (change != TimeSpan.Zero && end - start >= NodaTime.Duration.FromDays(1) &&
-                MovesRuns(schedule, change) && RunsBetween(schedule, start.InZone(user).Date, Instant.Min(end, start + OneYear).InZone(user).Date))
+            var change = TimeSpan.FromSeconds(usedDifference - period.Seconds);
+            if (change == TimeSpan.Zero || period.End - period.Start < NodaTime.Duration.FromDays(1) ||
+                !MovesRuns(schedule, change) || !RunsDuring(schedule, period, user))
             {
-                return new ParseWarning(ParseWarningKind.ClockChange, Describe(schedule, user, server, start, change));
+                continue;
             }
+
+            if (changes.Count == 0)
+            {
+                endOfYear = now + OneYear * (Math.Floor((period.Start - now) / OneYear) + 1);
+            }
+
+            changes.Add(Describe(schedule, period, user, change));
         }
 
-        return null;
-    }
-
-    private static Instant? NextClockChange(DateTimeZone user, DateTimeZone server, Instant after)
-    {
-        var ends = new[] { user, server }.Select(zone => zone.GetZoneInterval(after))
-            .Where(interval => interval.HasEnd).Select(interval => interval.End).ToList();
-        return ends.Count == 0 ? null : ends.Min();
+        return changes.Count == 0
+            ? null
+            : new ParseWarning(
+                ParseWarningKind.ClockChange,
+                $"The time difference between {user.Id} and the server ({server.Id}) changes. {string.Join(' ', changes)}");
     }
 
     /// <summary>
@@ -60,28 +76,23 @@ internal static class ClockChangeDetector
         return !times.All(time => times.Contains(time.Add(change)));
     }
 
-    /// <summary>
-    /// Whether it runs on a date of the period in any year. Clocks change on other dates each year, so a week
-    /// on both sides counts too.
-    /// </summary>
-    private static bool RunsBetween(CronSchedule schedule, LocalDate first, LocalDate last)
+    private static bool RunsDuring(CronSchedule schedule, DifferencePeriod period, DateTimeZone user)
     {
-        HashSet<AnnualDate> dates = [];
-        for (var date = first.PlusWeeks(-1); date <= last.PlusWeeks(1); date = date.PlusDays(1))
-        {
-            dates.Add(new AnnualDate(date.Month, date.Day));
-        }
+        var first = period.Start.InZone(user).Date;
+        var last = period.End.InZone(user).Date;
+        var second = schedule.Seconds.Values(0, 59)[0];
 
-        // February 29 belongs to every period around it, also when this year does not have it.
-        if (dates.Contains(new AnnualDate(2, 28)))
-        {
-            dates.Add(new AnnualDate(2, 29));
-        }
-
-        return schedule.SampleDates().Any(date => dates.Contains(new AnnualDate(date.Month, date.Day)));
+        return (from day in schedule.FireDates(first.Year, last.Year)
+            let date = LocalDate.FromDateOnly(day)
+            where date >= first && date <= last
+            from hour in schedule.Hours.Values(0, 23)
+            from minute in schedule.Minutes.Values(0, 59)
+            let run = (date + new LocalTime(hour, minute, second)).InZoneLeniently(user).ToInstant()
+            where run >= period.Start && run < period.End
+            select run).Any();
     }
 
-    private static string Describe(CronSchedule schedule, DateTimeZone user, DateTimeZone server, Instant start, TimeSpan change)
+    private static string Describe(CronSchedule schedule, DifferencePeriod period, DateTimeZone user, TimeSpan change)
     {
         var hours = schedule.Hours.Values(0, 23);
         var minutes = schedule.Minutes.Values(0, 59);
@@ -92,10 +103,21 @@ internal static class ClockChangeDetector
         var times = $"at {PhraseText.Time(newTime.Shifted)}{(newTime.Days == 0 ? "" : $" {PhraseText.OtherDay(newTime.Days)}")} instead of {PhraseText.Time(oldTime)}";
         var runsOnceADay = hours.Count * minutes.Count * seconds.Count == 1;
         var direction = change > TimeSpan.Zero ? "later" : "earlier";
-        var date = start.InZone(user).Date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture);
+        var lastTime = new TimeOnly(hours[^1], minutes[^1], seconds[^1]);
+        var until = period.End - period.Start < OneYear ? $" to {FirstDateAfter(period.End, lastTime, user)}" : "";
 
-        return $"On {date}, the time difference between {user.Id} and the server ({server.Id}) changes. From then on, this will run " +
-               (runsOnceADay ? times : $"{PhraseText.Duration(change)} {direction}, for example {times}") +
-               ". Convert the phrase again after that date to correct it.";
+        return $"From {FirstDateAfter(period.Start, lastTime, user)}{until} this will run " +
+               (runsOnceADay ? times : $"{PhraseText.Duration(change)} {direction}, for example {times}") + ".";
+    }
+
+    /// <summary>
+    /// The first date with a run after the clocks change. When they change after the last run of a day, that is
+    /// the next day.
+    /// </summary>
+    private static string FirstDateAfter(Instant clockChange, TimeOnly lastTime, DateTimeZone user)
+    {
+        var local = clockChange.InZone(user).LocalDateTime;
+        var date = local.TimeOfDay > LocalTime.FromTimeOnly(lastTime) ? local.Date.PlusDays(1) : local.Date;
+        return date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture);
     }
 }

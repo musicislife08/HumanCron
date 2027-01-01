@@ -1,3 +1,4 @@
+using HumanCron.Cron;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Utilities;
@@ -12,7 +13,7 @@ namespace HumanCron.Parsing;
 /// </summary>
 internal static class PhraseRules
 {
-    public static ParseResult<ScheduleSpec> Apply(ClausePhrase phrase, TranslationMode mode)
+    public static ParseResult<ScheduleSpec> Apply(ClausePhrase phrase, TranslationMode mode, SuggestionTarget target)
     {
         if (!phrase.Has(ClauseKind.Interval))
         {
@@ -24,7 +25,7 @@ internal static class PhraseRules
             phrase = phrase with { Spec = phrase.Spec with { Unit = unit } };
         }
 
-        var problem = (mode == TranslationMode.Strict ? FindInexactMeaning(phrase) : null) ?? FindContradiction(phrase);
+        var problem = (mode == TranslationMode.Strict ? FindInexactMeaning(phrase, target) : null) ?? FindContradiction(phrase, target);
 
         return problem is null
             ? new ParseResult<ScheduleSpec>.Success(ApplyIntervalToRange(phrase))
@@ -48,7 +49,7 @@ internal static class PhraseRules
     /// Phrases that do not say exactly when to run. Relaxed mode accepts them, and the converter picks the
     /// closest schedule.
     /// </summary>
-    private static string? FindInexactMeaning(ClausePhrase phrase)
+    private static string? FindInexactMeaning(ClausePhrase phrase, SuggestionTarget target)
     {
         var spec = phrase.Spec;
         if (FindDateThatNeverOccurs(spec) is { } neverOccurs)
@@ -68,52 +69,72 @@ internal static class PhraseRules
             {
                 var interval = RepeatsEachMonth(day) ? "every month" : DescribeInterval(spec);
                 return $"\"{weekday.Text}\" and \"{day.Text}\" both say which day to run. " +
-                       $"Use only one, for example \"{interval} {day.Text}\".";
+                       $"Use only one{ForExample(target, $"{interval} {day.Text}")}.";
             }
 
             return spec.Unit == IntervalUnit.Months
-                ? AskWhichWeekdayOfMonth(spec)
-                : AskWhichWeekdayOfYear(spec, weekday, phrase.Find(ScheduleParts.Month)?.Text);
+                ? AskWhichWeekdayOfMonth(spec, phrase.Find(ScheduleParts.Month)?.Text, target)
+                : AskWhichWeekdayOfYear(spec, weekday, phrase.Find(ScheduleParts.Month)?.Text, target);
         }
 
         if (spec.Unit == IntervalUnit.Months && day is null && phrase.Find(ScheduleParts.Month) is { } month)
         {
-            return $"\"{DescribeInterval(spec)}\" and \"{month.Text}\" contradict each other. " +
-                   $"Try \"every month on the 1st {month.Text}\" or \"every day {month.Text}\".";
+            return $"\"{DescribeInterval(spec)}\" and \"{month.Text}\" contradict each other." +
+                   Try(target, $"every month on the 1st {month.Text}", $"every day {month.Text}");
         }
 
         return null;
     }
 
-    private static string AskWhichWeekdayOfMonth(ScheduleSpec spec)
+    private static string AskWhichWeekdayOfMonth(ScheduleSpec spec, string? month, SuggestionTarget target)
     {
         var interval = DescribeInterval(spec);
+        var date = month is null ? $"{interval} on the 1st" : $"{interval} on the 1st {month}";
         switch (spec.DayPattern)
         {
             case DayPattern.Weekdays:
-                return $"Which weekday of the month? Try \"{interval} on last weekday\" or \"{interval} on weekday nearest the 1st\".";
+                return "Which weekday of the month?" + (target.HasSpecialDays
+                    ? Try(target, $"{interval} on last weekday", $"{interval} on weekday nearest the 1st")
+                    : OfferDate(target, date));
             case DayPattern.Weekends:
-                return $"Which weekend day of the month? Try \"{interval} on 1st saturday\" or \"{interval} on last sunday\".";
+                return "Which weekend day of the month?" + (target.HasNthWeekday
+                    ? Try(target, $"{interval} on 1st saturday", $"{interval} on last sunday")
+                    : OfferDate(target, date));
         }
 
         var day = FirstWeekday(spec);
         var name = day.ToString().ToLowerInvariant();
-        return $"Which {day} of the month? Try \"{interval} on 1st {name}\" or \"{interval} on last {name}\".";
+        return $"Which {day} of the month?" + (target.HasNthWeekday
+            ? Try(target, $"{interval} on 1st {name}", $"{interval} on last {name}")
+            : OfferDate(target, date));
     }
 
-    private static string AskWhichWeekdayOfYear(ScheduleSpec spec, Clause weekday, string? month)
+    private static string AskWhichWeekdayOfYear(ScheduleSpec spec, Clause weekday, string? month, SuggestionTarget target)
     {
         var interval = DescribeInterval(spec);
         var name = FirstWeekday(spec).ToString().ToLowerInvariant();
-        return $"\"{weekday.Text}\" does not say which day of the year. " +
-               $"Try \"{interval} on 1st {name} {month ?? "in january"}\" " +
-               $"or \"{interval} on last {name} {month ?? "in december"}\".";
+        return $"\"{weekday.Text}\" does not say which day of the year." + (target.HasNthWeekday
+            ? Try(target, $"{interval} on 1st {name} {month ?? "in january"}", $"{interval} on last {name} {month ?? "in december"}")
+            : OfferDate(target, month is null ? $"{interval} on january 1st" : $"{interval} on the 1st {month}"));
     }
+
+    private static string Try(SuggestionTarget target, params IEnumerable<string> phrases) =>
+        target.Quote(phrases) is { } working ? $" Try {working}." : "";
+
+    private static string ForExample(SuggestionTarget target, string phrase) =>
+        target.Quote(phrase) is { } working ? $", for example {working}" : "";
+
+    /// <summary>
+    /// For targets that only know dates and every Monday. A date is not what the user asked for, so it says that.
+    /// </summary>
+    private static string OfferDate(SuggestionTarget target, string phrase) =>
+        $" {target.Name} cannot pick one." +
+        (target.Quote(phrase) is { } working ? $" It can run on a date instead, for example {working}." : "");
 
     /// <summary>
     /// Clauses that cannot be true together. One of them would have to be dropped, so both modes refuse.
     /// </summary>
-    private static string? FindContradiction(ClausePhrase phrase)
+    private static string? FindContradiction(ClausePhrase phrase, SuggestionTarget target)
     {
         var spec = phrase.Spec;
         var day = phrase.Find(ScheduleParts.Day);
@@ -124,7 +145,7 @@ internal static class PhraseRules
 
         if (day is not null && !monthly && !CanRunInside(day, spec))
         {
-            return $"Day-of-month (\"{day.Text}\") needs an interval in months or years, for example \"every month {day.Text}\".";
+            return $"Day-of-month (\"{day.Text}\") needs an interval in months or years{ForExample(target, $"every month {day.Text}")}.";
         }
 
         if (day is not null && RepeatsEachMonth(day) && monthly && spec is not { Unit: IntervalUnit.Months, Interval: 1 })
@@ -144,7 +165,7 @@ internal static class PhraseRules
 
         if (phrase.Find(ClauseKind.MinutesOfEachHour) is { } window && spec.Unit != IntervalUnit.Minutes)
         {
-            return $"\"{window.Text}\" needs an interval in minutes, for example \"every 5 minutes {window.Text}\".";
+            return $"\"{window.Text}\" needs an interval in minutes{ForExample(target, $"every 5 minutes {window.Text}")}.";
         }
 
         // "every 5 minutes at minutes 0,30" and "every 90 minutes between 0 and 30 of each hour"

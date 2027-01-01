@@ -50,7 +50,7 @@ internal static class CronRenderer
         }
 
         return !dialect.HasYear && schedule.Year is { } year
-            ? $"{dialect.Name} cannot run only in the year {year}, because it has no years. Without the year, this would run every year."
+            ? $"{dialect.Name} cannot run only in the year {year}. It has no years, so every schedule repeats each year."
             : null;
     }
 
@@ -64,7 +64,7 @@ internal static class CronRenderer
         LastWeekday => "the last weekday of the month",
         LastDayOfWeek last => $"the last {last.Day} of the month",
         NearestWeekday nearest => $"the weekday nearest the {PhraseText.Ordinal(nearest.Day)}",
-        NthWeekday nth when !dialect.BothDayFieldsMatch => $"the {PhraseText.Ordinal(nth.Nth)} {nth.Day} of the month",
+        NthWeekday nth when !dialect.HasNthWeekday => $"the {PhraseText.Ordinal(nth.Nth)} {nth.Day} of the month",
         _ => null
     };
 

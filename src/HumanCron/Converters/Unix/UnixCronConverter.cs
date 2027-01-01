@@ -113,8 +113,20 @@ public sealed class UnixCronConverter : IHumanCronConverter
                 $"Natural language input exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
         }
 
+        // A suggestion must work in the same zones and above the same floor. It is checked by converting it,
+        // and a conversion that only checks looks for no further suggestions.
+        var check = new SuggestionTarget(CronDialect.Unix, _ => false);
+        var suggestionOptions = options with { Mode = TranslationMode.Strict };
+        var target = new SuggestionTarget(
+            CronDialect.Unix, phrase => Translate(phrase, suggestionOptions, check) is ParseResult<string>.Success);
+
+        return Translate(naturalLanguage, options, target);
+    }
+
+    private ParseResult<string> Translate(string phrase, ScheduleParserOptions options, SuggestionTarget target)
+    {
         // Step 1: Parse natural language → ScheduleSpec
-        var parseResult = _parser.Parse(naturalLanguage, options);
+        var parseResult = _parser.Parse(phrase, options, target);
         if (parseResult is ParseResult<ScheduleSpec>.Error parseError)
         {
             return new ParseResult<string>.Error(parseError.Message, parseError.Reason);
@@ -123,7 +135,7 @@ public sealed class UnixCronConverter : IHumanCronConverter
         var parsed = (ParseResult<ScheduleSpec>.Success)parseResult;
 
         // Step 2: Compile to exactly when it runs
-        var compileResult = CronScheduleCompiler.Compile(parsed.Value);
+        var compileResult = CronScheduleCompiler.Compile(parsed.Value, target);
         if (compileResult is ParseResult<CronSchedule>.Error compileError)
         {
             return new ParseResult<string>.Error(compileError.Message, compileError.Reason, compileError.Exception);
@@ -131,7 +143,7 @@ public sealed class UnixCronConverter : IHumanCronConverter
 
         var schedule = ((ParseResult<CronSchedule>.Success)compileResult).Value;
         if (options.MinInterval is { } minInterval &&
-            MinIntervalFloor.FindViolation(TightestGapCalculator.Calculate(schedule), minInterval, naturalLanguage) is { } violation)
+            MinIntervalFloor.FindViolation(TightestGapCalculator.Calculate(schedule), minInterval, phrase) is { } violation)
         {
             return new ParseResult<string>.Error(violation, ParseErrorReason.BelowMinInterval);
         }
@@ -145,7 +157,7 @@ public sealed class UnixCronConverter : IHumanCronConverter
         // Step 3: Move to the server's zone and write it
         var userTimeZone = parsed.Value.TimeZone;
         var now = _clock.GetCurrentInstant();
-        var shiftResult = CronZoneShifter.Shift(schedule, userTimeZone, _localTimeZone, now);
+        var shiftResult = CronZoneShifter.Shift(schedule, userTimeZone, _localTimeZone, now, CronDialect.Unix);
         if (shiftResult is ParseResult<CronSchedule>.Error shiftError)
         {
             return new ParseResult<string>.Error(shiftError.Message, shiftError.Reason, shiftError.Exception);

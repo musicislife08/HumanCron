@@ -37,4 +37,15 @@ public class UnixMinIntervalTests
             Assert.That(UnixConverting.Convert("every day at 9am", mode: mode, minInterval: TimeSpan.FromDays(1)), Is.TypeOf<ParseResult<string>.Success>());
         });
     }
+
+    [Test]
+    public void Refusal_DoesNotSuggestSomethingBelowTheFloor()
+    {
+        // The step restarts each hour, so it would run at :45 and again at :00.
+        Assert.That(((ParseResult<string>.Error)UnixConverting.Convert("every 45 minutes")).Message, Does.Contain("every 45 minutes between"));
+        Assert.That(
+            UnixConverting.Convert("every 45 minutes", minInterval: TimeSpan.FromMinutes(30)),
+            Is.EqualTo(new ParseResult<string>.Error(
+                "Unix cron cannot run something every 45 minutes, because it starts counting again each hour.", ParseErrorReason.NotSupportedByTarget)));
+    }
 }
