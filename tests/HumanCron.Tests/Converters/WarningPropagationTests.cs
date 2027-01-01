@@ -61,7 +61,6 @@ public class WarningPropagationTests
         Assert.Multiple(() =>
         {
             Assert.That(Warnings(converter.ToQuartzSchedule(phrase, Options)), Is.EqualTo(expected));
-            Assert.That(Warnings(converter.CalculateStartTime(phrase, Options)), Is.EqualTo(expected));
             Assert.That(Warnings(converter.CreateTriggerBuilder(phrase, Options)), Is.EqualTo(expected));
         });
     }

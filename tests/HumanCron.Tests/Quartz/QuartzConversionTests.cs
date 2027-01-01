@@ -36,7 +36,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
@@ -61,7 +61,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
@@ -75,7 +75,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
@@ -89,7 +89,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
@@ -103,7 +103,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
@@ -117,66 +117,66 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
     }
 
     [Test]
-    public void Convert_MultiWeekInterval_CreatesCalendarIntervalSchedule()
+    public void Convert_MultiWeekInterval_CreatesRecurrenceSchedule()
     {
         // Arrange
         var parseResult = _parser.Parse("every 2 weeks", new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
-        Assert.That(scheduleBuilder, Is.TypeOf<CalendarIntervalScheduleBuilder>());
+        Assert.That(scheduleBuilder, Is.TypeOf<RecurrenceScheduleBuilder>());
     }
 
     [Test]
-    public void Convert_MonthlyInterval_CreatesCalendarIntervalSchedule()
+    public void Convert_MonthlyInterval_CreatesCronSchedule()
     {
         // Arrange
         var parseResult = _parser.Parse("every month", new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
-        Assert.That(scheduleBuilder, Is.TypeOf<CalendarIntervalScheduleBuilder>());
+        Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
     }
 
     [Test]
-    public void Convert_QuarterlyInterval_CreatesCalendarIntervalSchedule()
+    public void Convert_QuarterlyInterval_CreatesCronSchedule()
     {
         // Arrange
         var parseResult = _parser.Parse("every 3 months", new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
-        Assert.That(scheduleBuilder, Is.TypeOf<CalendarIntervalScheduleBuilder>());
+        Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
     }
 
     [Test]
-    public void Convert_YearlyInterval_CreatesCalendarIntervalSchedule()
+    public void Convert_YearlyInterval_CreatesCronSchedule()
     {
         // Arrange
         var parseResult = _parser.Parse("every year", new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert
-        Assert.That(scheduleBuilder, Is.TypeOf<CalendarIntervalScheduleBuilder>());
+        Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>());
     }
 
     [Test]
@@ -188,7 +188,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act - Convert to Quartz schedule
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Build a complete trigger
         var trigger = TriggerBuilder.Create()
@@ -219,7 +219,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()  // Triggers need a start time
@@ -238,7 +238,7 @@ public class QuartzConversionTests
     [TestCase("every month")]
     [TestCase("every 3 months")]
     [TestCase("every year")]
-    public void Convert_CalendarIntervalPatterns_CreateValidTriggers(string pattern)
+    public void Convert_LongIntervalPatterns_CreateValidTriggers(string pattern)
     {
         // Arrange
         var parseResult = _parser.Parse(pattern, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
@@ -246,10 +246,10 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
-            .StartNow()  // CalendarInterval needs a start time
+            .StartNow()
             .Build();
 
         // Assert
@@ -277,7 +277,7 @@ public class QuartzConversionTests
         var referenceTime = new DateTimeOffset(2025, 1, 15, 10, 0, 0, TimeSpan.Zero);
 
         // Act
-        var startTime = _quartzBuilder.CalculateStartTime(spec, referenceTime);
+        var startTime = new QuartzScheduleBuilder(new FakeClock(Instant.FromDateTimeOffset(referenceTime))).Accept(spec).StartAt;
 
         // Assert - Should be next Sunday (2025-01-19 00:00 UTC)
         Assert.That(startTime, Is.Not.Null);
@@ -300,7 +300,7 @@ public class QuartzConversionTests
         var referenceTime = new DateTimeOffset(2025, 1, 15, 10, 0, 0, TimeSpan.Zero);
 
         // Act
-        var startTime = _quartzBuilder.CalculateStartTime(spec, referenceTime);
+        var startTime = new QuartzScheduleBuilder(new FakeClock(Instant.FromDateTimeOffset(referenceTime))).Accept(spec).StartAt;
 
         // Assert - Should be next Sunday at 2pm in Local timezone
         Assert.That(startTime, Is.Not.Null);
@@ -315,10 +315,10 @@ public class QuartzConversionTests
     [Test]
     public void CalculateStartTime_MonthlyWithDayOfMonth_ReturnsNextOccurrence()
     {
-        // Arrange - "every month on 15" (monthly on the 15th)
+        // Arrange - "every 5 months on 15"
         var spec = new ScheduleSpec
         {
-            Interval = 1,
+            Interval = 5,
             Unit = IntervalUnit.Months,
             DayOfMonth = 15
         };
@@ -327,7 +327,7 @@ public class QuartzConversionTests
         var referenceTime = new DateTimeOffset(2025, 1, 10, 10, 0, 0, TimeSpan.Zero);
 
         // Act
-        var startTime = _quartzBuilder.CalculateStartTime(spec, referenceTime);
+        var startTime = new QuartzScheduleBuilder(new FakeClock(Instant.FromDateTimeOffset(referenceTime))).Accept(spec).StartAt;
 
         // Assert - Should be Jan 15, 2025
         Assert.That(startTime, Is.Not.Null);
@@ -347,7 +347,7 @@ public class QuartzConversionTests
         };
 
         // Act
-        var startTime = _quartzBuilder.CalculateStartTime(spec);
+        var startTime = _quartzBuilder.Accept(spec).StartAt;
 
         // Assert - Should return null (Cron handles this natively)
         Assert.That(startTime, Is.Null);
@@ -367,8 +367,8 @@ public class QuartzConversionTests
         var referenceTime = new DateTimeOffset(2025, 1, 15, 10, 0, 0, TimeSpan.Zero);
 
         // Act - Build schedule and calculate start time
-        var scheduleBuilder = _quartzBuilder.Build(spec);
-        var startTime = _quartzBuilder.CalculateStartTime(spec, referenceTime);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
+        var startTime = new QuartzScheduleBuilder(new FakeClock(Instant.FromDateTimeOffset(referenceTime))).Accept(spec).StartAt;
 
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
@@ -377,7 +377,7 @@ public class QuartzConversionTests
 
         // Assert
         Assert.That(trigger, Is.Not.Null);
-        Assert.That(scheduleBuilder, Is.TypeOf<CalendarIntervalScheduleBuilder>());
+        Assert.That(scheduleBuilder, Is.TypeOf<RecurrenceScheduleBuilder>());
 
         // Verify first fire time is on Sunday
         var firstFireTime = trigger.GetFireTimeAfter(referenceTime);
@@ -392,13 +392,12 @@ public class QuartzConversionTests
     }
 
     // ========================================
-    // Validation Tests (Unsupported Patterns)
+    // Day Patterns
     // ========================================
 
     [Test]
-    public void Convert_MultiWeekWithDayPattern_ThrowsNotSupportedException()
+    public void Convert_MultiWeekWithDayPattern_CreatesRecurrenceSchedule()
     {
-        // Arrange - "every 2 weeks on weekdays" cannot be supported (would need to skip weekends)
         var spec = new ScheduleSpec
         {
             Interval = 2,
@@ -406,10 +405,10 @@ public class QuartzConversionTests
             DayPattern = DayPattern.Weekdays
         };
 
-        // Act & Assert
-        var ex = Assert.Throws<NotSupportedException>(() => _quartzBuilder.Build(spec));
-        Assert.That(ex!.Message, Does.Contain("Day patterns"));
-        Assert.That(ex!.Message, Does.Contain("Workaround"));
+        var trigger = _quartzBuilder.Accept(spec).Schedule.Build();
+
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        Assert.That(((IRecurrenceTrigger)trigger).RecurrenceRule, Does.Contain("INTERVAL=2").And.Contain("BYDAY=MO,TU,WE,TH,FR"));
     }
 
     // ========================================
@@ -486,7 +485,7 @@ public class QuartzConversionTests
         if (parseResult is ParseResult<ScheduleSpec>.Success success)
         {
             // Act - Build trigger
-            var scheduleBuilder = _quartzBuilder.Build(success.Value);
+            var scheduleBuilder = _quartzBuilder.Accept(success.Value).Schedule;
             var trigger = TriggerBuilder.Create()
                 .WithSchedule(scheduleBuilder)
                 .StartNow()
@@ -583,7 +582,7 @@ public class QuartzConversionTests
             var utcSpec = success.Value with { TimeZone = DateTimeZone.Utc };
 
             // Act - Build trigger with UTC timezone to make test deterministic
-            var scheduleBuilder = _quartzBuilder.Build(utcSpec);
+            var scheduleBuilder = _quartzBuilder.Accept(utcSpec).Schedule;
             var trigger = TriggerBuilder.Create()
                 .WithSchedule(scheduleBuilder)
                 .StartAt(DateTimeOffset.UtcNow)
@@ -660,14 +659,14 @@ public class QuartzConversionTests
             $"Hour end should be {expectedEnd}");
     }
 
-    [TestCase("0 0 9-17 * * ?", Description = "Business hours (9am-5pm)")]
-    [TestCase("0 0 0-23 * * ?", Description = "Full day (midnight-11pm)")]
-    [TestCase("0 0 22-6 * * ?", Description = "Night hours (wraps midnight)")]
-    public void RoundTrip_HourRange_PreservesCronExpression(string originalCron)
+    [TestCase("0 0 9-17 * * ?", "0 0 9-17 * * ?", Description = "Business hours (9am-5pm)")]
+    [TestCase("0 0 0-23 * * ?", "0 0 0-23 * * ?", Description = "Full day (midnight-11pm)")]
+    [TestCase("0 0 22-6 * * ?", "0 0 0-6,22,23 * * ?", Description = "Night hours, without a wrapped range")]
+    public void RoundTrip_HourRange_PreservesTheHours(string originalCron, string expectedCron)
     {
         // Arrange
         var parser = new QuartzCronParser();
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act - Parse cron → ScheduleSpec
         var parseResult = parser.Parse(originalCron);
@@ -676,7 +675,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act - Build ScheduleSpec → Quartz schedule → extract cron
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
             "Should create CronScheduleBuilder for hour ranges");
 
@@ -687,8 +686,8 @@ public class QuartzConversionTests
 
         // Assert
         Assert.That(trigger, Is.Not.Null, "Should create CronTrigger");
-        Assert.That(trigger!.CronExpressionString, Is.EqualTo(originalCron),
-            $"Round-trip should preserve cron expression: '{originalCron}' → '{trigger.CronExpressionString}'");
+        Assert.That(trigger!.CronExpressionString, Is.EqualTo(expectedCron),
+            $"Round-trip should preserve the hours: '{originalCron}' → '{trigger.CronExpressionString}'");
     }
 
     [Test]
@@ -706,7 +705,7 @@ public class QuartzConversionTests
 
         // Act - Build trigger
         var builder = new QuartzScheduleBuilder(new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0)));
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartAt(new DateTimeOffset(2025, 1, 15, 8, 0, 0, TimeSpan.Zero))
@@ -769,7 +768,7 @@ public class QuartzConversionTests
     {
         // Arrange
         var parser = new QuartzCronParser();
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act - Parse cron → ScheduleSpec
         var parseResult = parser.Parse(originalCron);
@@ -778,7 +777,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act - Build ScheduleSpec → Quartz schedule → extract cron
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .Build() as ICronTrigger;
@@ -804,7 +803,7 @@ public class QuartzConversionTests
 
         // Act - Build trigger
         var builder = new QuartzScheduleBuilder(new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0)));
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartAt(new DateTimeOffset(2025, 1, 15, 10, 0, 0, TimeSpan.Zero))
@@ -867,7 +866,7 @@ public class QuartzConversionTests
     {
         // Arrange
         var parser = new QuartzCronParser();
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act - Parse cron → ScheduleSpec
         var parseResult = parser.Parse(originalCron);
@@ -876,7 +875,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act - Build ScheduleSpec → Quartz schedule → extract cron
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .Build() as ICronTrigger;
@@ -941,7 +940,7 @@ public class QuartzConversionTests
     {
         // Arrange
         var parser = new QuartzCronParser();
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act - Parse cron → ScheduleSpec
         var parseResult = parser.Parse(originalCron);
@@ -950,7 +949,7 @@ public class QuartzConversionTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act - Build ScheduleSpec → Quartz schedule → extract cron
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .Build() as ICronTrigger;

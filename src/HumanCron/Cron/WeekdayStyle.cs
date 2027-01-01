@@ -11,7 +11,7 @@ internal enum WeekdayStyle
     SundayIsZero,
 
     /// <summary>
-    /// Names such as MON, and numbers where Sunday is 1 when a name cannot be used: "6#3"
+    /// Names everywhere, such as "MON-FRI" and "FRI#3". Its numbers start with 1 for Sunday, which is easy to misread.
     /// </summary>
     QuartzNames
 }

@@ -95,11 +95,12 @@ HumanCron/                                  # Standalone repository
 │   │   └── IQuartzScheduleConverter.cs       # String ↔ IScheduleBuilder
 │   │
 │   ├── Converters/
-│   │   ├── QuartzScheduleConverter.cs        # Implements IQuartzScheduleConverter
-│   │   ├── QuartzCronBuilder.cs              # ScheduleSpec → CronScheduleBuilder (internal)
-│   │   └── QuartzCalendarBuilder.cs          # ScheduleSpec → CalendarIntervalScheduleBuilder (internal)
+│   │   └── QuartzScheduleConverter.cs        # Implements IQuartzScheduleConverter
 │   │
-│   ├── Builders/                             # Domain-focused partial classes
+│   ├── Builders/
+│   │   ├── QuartzScheduleBuilder.cs          # Chooses cron, a recurrence rule or a calendar interval (internal)
+│   │   ├── QuartzRecurrenceBuilder.cs        # Uneven days to years → RecurrenceScheduleBuilder (internal)
+│   │   ├── QuartzCalendarIntervalBuilder.cs  # Uneven seconds to hours → CalendarIntervalScheduleBuilder (internal)
 │   │   ├── QuartzCronParser.cs               # Main entry point
 │   │   ├── QuartzCronParser.DayOfWeek.cs     # Day-of-week parsing (Span<T>)
 │   │   ├── QuartzCronParser.Month.cs         # Month parsing
@@ -545,7 +546,7 @@ Benefits: Type-safe, exhaustive pattern matching, compiler-enforced completeness
 CompactList([0,1,2,3,4,8,9,10,11,12,20]) → "0-4,8-12,20"
 ```
 
-Used by both CronRenderer and QuartzCronBuilder for DRY formatting.
+Used by CronRenderer for every scheduler.
 
 ## Testing Strategy
 
@@ -585,8 +586,8 @@ Used by both CronRenderer and QuartzCronBuilder for DRY formatting.
 ### Phase 2: Quartz Extension
 1. Create `HumanCron.Quartz.csproj` (.NET Standard 2.0)
 2. Implement `IQuartzScheduleConverter` interface
-3. Implement `QuartzCronBuilder` (ScheduleSpec → CronScheduleBuilder)
-4. Implement `QuartzCalendarBuilder` (ScheduleSpec → CalendarIntervalScheduleBuilder)
+3. Implement `QuartzScheduleBuilder` (ScheduleSpec → cron, recurrence or calendar interval schedule)
+4. Implement `QuartzRecurrenceBuilder` and `QuartzCalendarIntervalBuilder` for what cron cannot count
 5. Implement `QuartzScheduleParser` (IScheduleBuilder → ScheduleSpec)
 6. Implement `QuartzScheduleConverter` (ties everything together)
 7. Add comprehensive unit tests

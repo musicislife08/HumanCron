@@ -110,11 +110,11 @@ internal static class PhraseRows
         ["every month on 3rd to last day at 9am", "0 0 9 L-2 * ?", "0 9 L-2 * *"],
         ["every month on last weekday at 9am", "0 0 9 LW * ?", "0 9 LW * *"],
         ["every month on weekday nearest the 15th at 9am", "0 0 9 15W * ?", "0 9 15W * *"],
-        ["every month on 3rd friday at 9am", "0 0 9 ? * 6#3", "0 9 * * 5#3"],
-        ["every month on last friday at 9am", "0 0 9 ? * 6L", "0 9 * * 5L"],
+        ["every month on 3rd friday at 9am", "0 0 9 ? * FRI#3", "0 9 * * 5#3"],
+        ["every month on last friday at 9am", "0 0 9 ? * FRIL", "0 9 * * 5L"],
         ["on last day in january at 9am", "0 0 9 L 1 ?", "0 9 L 1 *"],
         ["every 3 months on last day at 9am", "0 0 9 L */3 ?", "0 9 L */3 *"],
-        ["every 2 months on 3rd friday at 9am", "0 0 9 ? */2 6#3", "0 9 * */2 5#3"],
+        ["every 2 months on 3rd friday at 9am", "0 0 9 ? */2 FRI#3", "0 9 * */2 5#3"],
     ];
 
     /// <summary>Phrase, Quartz cron. Only Quartz has a year, so every other target refuses.</summary>
@@ -198,7 +198,7 @@ internal static class PhraseRows
     ];
 
     /// <summary>
-    /// Schedules that Quartz cron cannot express: phrase, then consecutive local fire times
+    /// Schedules that cron cannot express, but a Quartz recurrence rule can: phrase, then consecutive local fire times
     /// (yyyy-MM-dd HH:mm). The times are the same in America/New_York, which changes its clocks on
     /// March 14 and November 7, 2027, and in America/Phoenix, which does not.
     /// </summary>
@@ -224,15 +224,25 @@ internal static class PhraseRows
             "2027-02-16 09:00", "2027-03-02 09:00", "2027-03-16 09:00",
         ],
         ["every 2 years on april 10 at 9am", "2027-04-10 09:00", "2029-04-10 09:00", "2031-04-10 09:00"],
-    ];
-
-    /// <summary>Phrases that neither cron nor a single calendar interval can express.</summary>
-    public static readonly string[] CalendarRefusals =
-    [
-        "every 2 weeks on monday,thursday at 9am",
-        "every 2 weeks on weekdays at 9am",
-        "every 2 weeks on monday in january at 9am",
-        "every 2 weeks on friday at 9am in year 2027",
-        "every 2 weeks at hours 9,17",
+        [
+            "every 2 weeks on monday,thursday at 9am",
+            "2027-01-07 09:00", "2027-01-18 09:00", "2027-01-21 09:00", "2027-02-01 09:00", "2027-02-04 09:00",
+        ],
+        [
+            "every 2 weeks on weekdays at 9am",
+            "2027-01-05 09:00", "2027-01-06 09:00", "2027-01-07 09:00", "2027-01-08 09:00", "2027-01-18 09:00", "2027-01-19 09:00",
+        ],
+        [
+            "every 2 weeks on monday in january at 9am",
+            "2027-01-11 09:00", "2027-01-25 09:00", "2028-01-10 09:00", "2028-01-24 09:00", "2029-01-08 09:00",
+        ],
+        [
+            "every 2 weeks on friday at 9am in year 2027",
+            "2027-01-08 09:00", "2027-01-22 09:00", "2027-02-05 09:00", "2027-02-19 09:00", "2027-03-05 09:00", "2027-03-19 09:00",
+        ],
+        [
+            "every 2 weeks at hours 9,17",
+            "2027-01-05 09:00", "2027-01-05 17:00", "2027-01-19 09:00", "2027-01-19 17:00", "2027-02-02 09:00",
+        ],
     ];
 }

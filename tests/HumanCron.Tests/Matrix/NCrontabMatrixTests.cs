@@ -38,7 +38,6 @@ public partial class NCrontabMatrixTests
     private static IEnumerable<string> RefusedPhrases() =>
         PhraseRows.QuartzAndHangfireOnly.Select(row => row[0]).Where(phrase => !phrase.Contains("3rd friday"))
             .Concat(PhraseRows.QuartzOnly.Concat(PhraseRows.CalendarIntervals).Select(row => row[0]))
-            .Concat(PhraseRows.CalendarRefusals)
             .Concat(["every 45 seconds", "every 45 minutes", "every month on last monday at 9am"]);
 
     private static IEnumerable<string> NotUnderstoodPhrases() => PhraseRows.NotUnderstood.Select(row => row[0]);

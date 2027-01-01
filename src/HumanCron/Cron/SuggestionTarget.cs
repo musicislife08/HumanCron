@@ -27,6 +27,8 @@ internal sealed record SuggestionTarget(CronDialect? Dialect, Func<string, bool>
 
     public bool HasSpecialDays => Dialect?.HasSpecialDays ?? true;
 
+    public bool RunsUnevenIntervals => Dialect?.RunsUnevenIntervals ?? false;
+
     /// <summary>
     /// The phrases that work, for a message: "every day" or "every week" in quotes. Null when none does.
     /// </summary>

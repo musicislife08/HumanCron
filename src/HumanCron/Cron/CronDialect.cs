@@ -15,6 +15,9 @@ namespace HumanCron.Cron;
 /// <param name="MovesMissingDayToLastWeekday">
 /// Whether the weekday nearest the 31st is the last weekday of a month without a 31st. Otherwise that month is skipped.
 /// </param>
+/// <param name="RunsUnevenIntervals">
+/// Whether the scheduler also runs intervals that do not fit cron, such as every 2 weeks, without cron text
+/// </param>
 internal sealed record CronDialect(
     string Name,
     SecondsField Seconds,
@@ -23,7 +26,8 @@ internal sealed record CronDialect(
     bool BothDayFieldsMatch,
     WeekdayStyle Weekdays,
     bool UsesQuestionMark,
-    bool MovesMissingDayToLastWeekday)
+    bool MovesMissingDayToLastWeekday,
+    bool RunsUnevenIntervals = false)
 {
     /// <summary>
     /// The 2nd Monday is "1#2", or the Monday between the 8th and the 14th where both day fields must match
@@ -43,6 +47,6 @@ internal sealed record CronDialect(
         WeekdayStyle.SundayIsZero, UsesQuestionMark: false, MovesMissingDayToLastWeekday: false);
 
     public static readonly CronDialect Quartz = new(
-        "Quartz cron", SecondsField.Required, HasYear: true, HasSpecialDays: true, BothDayFieldsMatch: false,
-        WeekdayStyle.QuartzNames, UsesQuestionMark: true, MovesMissingDayToLastWeekday: true);
+        "Quartz", SecondsField.Required, HasYear: true, HasSpecialDays: true, BothDayFieldsMatch: false,
+        WeekdayStyle.QuartzNames, UsesQuestionMark: true, MovesMissingDayToLastWeekday: true, RunsUnevenIntervals: true);
 }

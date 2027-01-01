@@ -32,7 +32,7 @@ public class QuartzAdvancedFeaturesTests
 
     /// <summary>
     /// L character in day field = last day of month
-    /// Expected to FAIL until QuartzCronBuilder supports generating L expressions
+    /// Expected to FAIL until the Quartz builder supports generating L expressions
     /// </summary>
     [Test]
     public void Build_LastDayOfMonth_GeneratesLExpression()
@@ -45,7 +45,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act - Build Quartz schedule
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate cron with L character
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -66,7 +66,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 LW * ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -84,7 +84,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 17 ? * 6L"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -102,7 +102,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - the last day is the 1st to last day, so the 3rd is 2 days before it
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -121,7 +121,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 L-1 * ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -139,7 +139,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 ? * 2L"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -157,7 +157,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 9 L 1 ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -175,7 +175,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 L 1,4,7,10 ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -188,7 +188,7 @@ public class QuartzAdvancedFeaturesTests
 
     /// <summary>
     /// W character = nearest weekday to specified day
-    /// Expected to FAIL until QuartzCronBuilder supports W
+    /// Expected to FAIL until the Quartz builder supports W
     /// </summary>
     [Test]
     public void Build_NearestWeekdayTo15th_GeneratesWExpression()
@@ -201,7 +201,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 15W * ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -219,7 +219,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 9 1W * ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -237,7 +237,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 10W * ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -255,7 +255,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 30 14 20W * ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -273,7 +273,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 9 1W 1,7 ?"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -286,7 +286,7 @@ public class QuartzAdvancedFeaturesTests
 
     /// <summary>
     /// # character = nth occurrence of day-of-week in month
-    /// Expected to FAIL until QuartzCronBuilder supports #
+    /// Expected to FAIL until the Quartz builder supports #
     /// </summary>
     [Test]
     public void Build_ThirdFridayOfMonth_GeneratesHashExpression()
@@ -299,7 +299,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 17 ? * 6#3"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -317,7 +317,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 9 ? * 2#1"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -335,7 +335,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 ? * 5#2"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -353,7 +353,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 12 ? * 1#4"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -371,7 +371,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 ? * 3#1"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -389,7 +389,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 15 ? * 4#3"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -407,7 +407,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 ? 1,4,7,10 6#3"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -425,7 +425,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 9 ? 1 2#1"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -447,7 +447,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 ? * 3#2"
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
@@ -465,7 +465,7 @@ public class QuartzAdvancedFeaturesTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Act
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
 
         // Assert - Should generate "0 0 0 ? * 6#5"
         // Note: This trigger will only fire in months that have 5 Fridays

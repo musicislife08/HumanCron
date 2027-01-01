@@ -4,20 +4,20 @@ using System;
 namespace HumanCron.Validation;
 
 /// <summary>
-/// The limit of <see cref="ScheduleParserOptions.MinInterval"/>. The parser checks the phrase, and a converter
-/// checks the schedule that will run.
+/// The limit of <see cref="ScheduleParserOptions.MinInterval"/> for one phrase. The parser checks the phrase, and a
+/// converter checks the schedule that will run.
 /// </summary>
-internal static class MinIntervalFloor
+/// <param name="MinInterval">The smallest gap allowed between two runs</param>
+/// <param name="Phrase">The phrase as the user wrote it</param>
+internal sealed record MinIntervalFloor(TimeSpan MinInterval, string Phrase)
 {
     /// <summary>
     /// The message when a schedule runs more often than the floor allows, or null when it is fine
     /// </summary>
     /// <param name="tightestGap">The smallest gap between two runs</param>
-    /// <param name="floor">The smallest gap allowed</param>
-    /// <param name="phrase">The phrase as the user wrote it</param>
-    public static string? FindViolation(TimeSpan tightestGap, TimeSpan floor, string phrase) =>
-        tightestGap < floor
-            ? $"'{phrase}' runs more often than the minimum allowed interval of {Format(floor)}"
+    public string? FindViolation(TimeSpan tightestGap) =>
+        tightestGap < MinInterval
+            ? $"'{Phrase}' runs more often than the minimum allowed interval of {Format(MinInterval)}"
             : null;
 
     /// <summary>

@@ -19,8 +19,7 @@ public class UnixMatrixTests
 
     private static IEnumerable<string> RefusedPhrases() =>
         PhraseRows.QuartzAndHangfireOnly.Concat(PhraseRows.QuartzOnly).Concat(PhraseRows.Seconds).Concat(PhraseRows.CalendarIntervals)
-            .Select(row => row[0])
-            .Concat(PhraseRows.CalendarRefusals);
+            .Select(row => row[0]);
 
     private static IEnumerable<string> NotUnderstoodPhrases() => PhraseRows.NotUnderstood.Select(row => row[0]);
 

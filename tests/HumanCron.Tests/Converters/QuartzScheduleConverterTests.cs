@@ -75,14 +75,15 @@ public class QuartzScheduleConverterTests
 
     #endregion
 
-    #region Complex Intervals (CalendarInterval-based)
+    #region Long and uneven intervals
 
-    [TestCase("every 2 weeks")]
-    [TestCase("every 3 weeks")]
-    [TestCase("every month")]
-    [TestCase("every 3 months")]
-    [TestCase("every year")]
-    public void ToQuartzSchedule_CalendarIntervals_ReturnsCalendarIntervalScheduleBuilder(string natural)
+    [TestCase("every 2 weeks", typeof(RecurrenceScheduleBuilder))]
+    [TestCase("every 3 weeks", typeof(RecurrenceScheduleBuilder))]
+    [TestCase("every month", typeof(CronScheduleBuilder))]
+    [TestCase("every 3 months", typeof(CronScheduleBuilder))]
+    [TestCase("every year", typeof(CronScheduleBuilder))]
+    [TestCase("every 45 minutes", typeof(CalendarIntervalScheduleBuilder))]
+    public void ToQuartzSchedule_LongOrUnevenIntervals_ReturnTheFirstExactBuilder(string natural, Type expected)
     {
         // Act
         var result = _converter.ToQuartzSchedule(natural);
@@ -91,8 +92,7 @@ public class QuartzScheduleConverterTests
         Assert.That(result, Is.TypeOf<ParseResult<IScheduleBuilder>.Success>(),
             $"Failed to convert '{natural}' to Quartz schedule");
         var success = (ParseResult<IScheduleBuilder>.Success)result;
-        Assert.That(success.Value, Is.TypeOf<CalendarIntervalScheduleBuilder>(),
-            $"Expected CalendarIntervalScheduleBuilder for pattern '{natural}'");
+        Assert.That(success.Value, Is.TypeOf(expected), $"Wrong builder for pattern '{natural}'");
     }
 
     [Test]
@@ -213,10 +213,10 @@ public class QuartzScheduleConverterTests
 
         // Assert
         Assert.That(trigger, Is.Not.Null);
-        Assert.That(scheduleBuilder, Is.TypeOf<CalendarIntervalScheduleBuilder>(),
-            "Multi-week patterns should use CalendarIntervalScheduleBuilder");
+        Assert.That(scheduleBuilder, Is.TypeOf<RecurrenceScheduleBuilder>(),
+            "Multi-week patterns should use RecurrenceScheduleBuilder");
 
-        // Verify it produces valid fire times (CalendarInterval fires based on start time + interval)
+        // Verify it produces valid fire times (a recurrence rule counts from the start time)
         var firstFireTime = trigger.GetFireTimeAfter(DateTimeOffset.UtcNow);
         Assert.That(firstFireTime, Is.Not.Null,
             "Trigger should calculate next fire time");

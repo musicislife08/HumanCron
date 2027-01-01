@@ -1,11 +1,9 @@
+using HumanCron.Cron;
 using HumanCron.Models;
-using HumanCron.Parsing;
-using HumanCron.Quartz;
 using HumanCron.Tests.Engines;
 using HumanCron.Tests.Parsing;
 using HumanCron.Validation;
 using NodaTime;
-using Quartz;
 
 namespace HumanCron.Tests.Validation;
 
@@ -59,16 +57,15 @@ public class TightestGapEngineTests
     [TestCaseSource(nameof(Phrases))]
     public void CalculatedGap_IsNeverLongerThanTheRealGap(string phrase)
     {
-        var options = new ScheduleParserOptions { TimeZone = DateTimeZone.Utc };
-        var schedule = QuartzScheduleConverterFactory.Create().ToQuartzSchedule(phrase, options);
-        Assert.That(schedule, Is.TypeOf<ParseResult<IScheduleBuilder>.Success>(), phrase);
-        var trigger = ((ParseResult<IScheduleBuilder>.Success)schedule).Value.Build();
-        Assert.That(trigger, Is.InstanceOf<ICronTrigger>());
+        // Written as cron even when the interval is uneven, which the converters refuse
+        var spec = PhraseParsing.Accept(phrase);
+        var cron = CronRenderer.Render(CronScheduleBuilder.Build(spec), CronDialect.Quartz);
+        Assert.That(cron, Is.TypeOf<ParseResult<string>.Success>(), phrase);
 
         var fires = new QuartzEngine().Next(
-            ((ICronTrigger)trigger).CronExpressionString!, DateTimeZone.Utc, Instant.FromUtc(2027, 1, 3, 0, 0), 300);
+            ((ParseResult<string>.Success)cron).Value, DateTimeZone.Utc, Instant.FromUtc(2027, 1, 3, 0, 0), 300);
         var realGap = fires.Zip(fires.Skip(1), (first, second) => second.ToDateTimeUnspecified() - first.ToDateTimeUnspecified()).Min();
 
-        Assert.That(TightestGapCalculator.Calculate(PhraseParsing.Accept(phrase)), Is.LessThanOrEqualTo(realGap));
+        Assert.That(TightestGapCalculator.Calculate(spec), Is.LessThanOrEqualTo(realGap));
     }
 }

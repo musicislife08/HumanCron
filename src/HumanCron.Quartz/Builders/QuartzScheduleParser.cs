@@ -49,6 +49,8 @@ internal sealed class QuartzScheduleParser : IQuartzScheduleParser
         {
             ICronTrigger cronTrigger => ParseCronTrigger(cronTrigger),
             ICalendarIntervalTrigger calendarTrigger => ParseCalendarIntervalTrigger(calendarTrigger),
+            IRecurrenceTrigger => new ParseResult<ScheduleSpec>.Error(
+                "This Quartz schedule uses a recurrence rule, which cannot be described in words yet.", ParseErrorReason.NotSupportedByTarget),
             _ => new ParseResult<ScheduleSpec>.Error($"Unsupported trigger type: {trigger.GetType().Name}", ParseErrorReason.NotSupportedByTarget)
         };
     }

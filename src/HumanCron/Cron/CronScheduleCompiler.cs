@@ -23,10 +23,18 @@ internal static class CronScheduleCompiler
             return new ParseResult<CronSchedule>.Success(CronScheduleBuilder.Build(spec));
         }
 
+        return new ParseResult<CronSchedule>.Error(Explain(refusal, spec, target), ParseErrorReason.NotSupportedByTarget);
+    }
+
+    /// <summary>
+    /// The message of a refusal, with those of its alternatives that work on the target
+    /// </summary>
+    public static string Explain(CompileRefusal refusal, ScheduleSpec spec, SuggestionTarget target)
+    {
         // Another interval or day does not help when the target lacks a part of the phrase.
         if (CompileRules.FindUnsupportedPart(spec, target) is { } unsupported)
         {
-            return new ParseResult<CronSchedule>.Error(unsupported, ParseErrorReason.NotSupportedByTarget);
+            return unsupported;
         }
 
         var suggestions = refusal.Alternatives.Select(alternative => Suggest(alternative, target)).OfType<PhraseSuggestion>().ToList();
@@ -35,8 +43,7 @@ internal static class CronScheduleCompiler
             : $"{refusal.Problem} {refusal.Lead} {string.Join(" or ", suggestions.Select(suggestion => $"\"{suggestion.Phrase}\""))}.";
         var notes = suggestions.Select(suggestion => suggestion.Note).OfType<string>().Distinct();
 
-        return new ParseResult<CronSchedule>.Error(
-            string.Join(' ', notes.Prepend(message)), ParseErrorReason.NotSupportedByTarget);
+        return string.Join(' ', notes.Prepend(message));
     }
 
     /// <summary>
@@ -46,9 +53,9 @@ internal static class CronScheduleCompiler
     private static PhraseSuggestion? Suggest(ScheduleSpec alternative, SuggestionTarget target)
     {
         string? note = null;
-        if (CompileRules.FindProblem(alternative, target) is { } refusal)
+        if (FindProblem(alternative, target) is { } refusal)
         {
-            if (refusal.Note is null || refusal.Alternatives is not [var corrected, ..] || CompileRules.FindProblem(corrected, target) is not null)
+            if (refusal.Note is null || refusal.Alternatives is not [var corrected, ..] || FindProblem(corrected, target) is not null)
             {
                 return null;
             }
@@ -61,10 +68,19 @@ internal static class CronScheduleCompiler
         var options = new ScheduleParserOptions { TimeZone = alternative.TimeZone };
 
         return new NaturalLanguageParser().Parse(phrase, options) is ParseResult<ScheduleSpec>.Success(var read) &&
-               CompileRules.FindProblem(read, target) is null &&
+               FindProblem(read, target) is null &&
+               read.Interval == alternative.Interval && read.Unit == alternative.Unit &&
                CronScheduleBuilder.Build(read).HasSameFireTimes(CronScheduleBuilder.Build(alternative)) &&
                target.CanRun(phrase)
             ? new PhraseSuggestion(phrase, note)
             : null;
     }
+
+    /// <summary>
+    /// The problem of an alternative. An uneven interval is none when the target runs it without cron.
+    /// </summary>
+    private static CompileRefusal? FindProblem(ScheduleSpec spec, SuggestionTarget target) =>
+        target.RunsUnevenIntervals && !CompileRules.IsEven(spec)
+            ? CompileRules.FindContradiction(spec, target) ?? CompileRules.FindProblemInResult(spec, CronScheduleBuilder.Build(spec), target)
+            : CompileRules.FindProblem(spec, target);
 }

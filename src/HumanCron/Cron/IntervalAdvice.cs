@@ -41,17 +41,7 @@ internal static class IntervalAdvice
 
         // 7 days are a week, but that also picks the weekday, so it is only suggested.
         var isWeekly = simplest is { Unit: IntervalUnit.Weeks, Interval: 1 };
-        var reason = (isWeekly ? IntervalUnit.Days : simplest.Unit) switch
-        {
-            IntervalUnit.Seconds => "it starts counting again each minute",
-            IntervalUnit.Minutes => "it starts counting again each hour",
-            IntervalUnit.Hours => "it starts counting again each day",
-            IntervalUnit.Days => "it starts counting again each month",
-            IntervalUnit.Weeks => "it cannot skip weeks",
-            IntervalUnit.Months => "it starts counting again each year",
-            _ => "it cannot skip years"
-        };
-        var problem = $"{scheduler} cannot run something {PhraseWriter.Interval(spec)}, because {reason}.";
+        var problem = $"{scheduler} cannot run something {PhraseWriter.Interval(spec)}, because {Reason(isWeekly ? IntervalUnit.Days : simplest.Unit)}.";
 
         if (isWeekly)
         {
@@ -72,6 +62,33 @@ internal static class IntervalAdvice
             ? new CompileRefusal(problem, Closest, [IntervalUnits.WithInterval(simplest, 1, simplest.Unit + 1)])
             : new CompileRefusal(problem, Restarts, StepAlternative(simplest));
     }
+
+    /// <summary>
+    /// For a scheduler that runs the interval, but not together with another part of the phrase
+    /// </summary>
+    /// <param name="spec">The schedule with the uneven interval</param>
+    /// <param name="problem">What the scheduler cannot do, as a full sentence</param>
+    public static CompileRefusal RefuseCombination(ScheduleSpec spec, string problem)
+    {
+        var refusal = Refuse(spec, "");
+        return refusal with
+        {
+            Problem = refusal is { Lead: Restarts, Alternatives.Count: > 0 }
+                ? $"{problem} It can do that when {Reason(IntervalUnits.InLargestUnit(spec).Unit)}."
+                : problem
+        };
+    }
+
+    private static string Reason(IntervalUnit unit) => unit switch
+    {
+        IntervalUnit.Seconds => "it starts counting again each minute",
+        IntervalUnit.Minutes => "it starts counting again each hour",
+        IntervalUnit.Hours => "it starts counting again each day",
+        IntervalUnit.Days => "it starts counting again each month",
+        IntervalUnit.Weeks => "it cannot skip weeks",
+        IntervalUnit.Months => "it starts counting again each year",
+        _ => "it cannot skip years"
+    };
 
     /// <summary>
     /// Whether cron's own step, which restarts in every hour, day, month or year, is close to the interval

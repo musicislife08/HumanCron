@@ -76,7 +76,7 @@ public class ParseResultTests
         Assert.That(Reason(result), Is.EqualTo(ParseErrorReason.BelowMinInterval));
     }
 
-    [TestCase("every 2 weeks on weekdays")]
+    [TestCase("every 45 minutes on monday")]
     [TestCase("every day in year 1900")]
     public void ScheduleQuartzRefuses_IsNotSupportedByTarget(string phrase)
     {

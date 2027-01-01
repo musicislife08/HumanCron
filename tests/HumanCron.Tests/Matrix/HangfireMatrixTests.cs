@@ -33,7 +33,6 @@ public class HangfireMatrixTests
 
     private static IEnumerable<string> RefusedPhrases() =>
         PhraseRows.QuartzOnly.Concat(PhraseRows.CalendarIntervals).Select(row => row[0])
-            .Concat(PhraseRows.CalendarRefusals)
             .Concat(["every 45 seconds", "every 45 minutes", "every 2 days", "every 5 months", "every month on last day in year 2027"]);
 
     private static IEnumerable<string> NotUnderstoodPhrases() => PhraseRows.NotUnderstood.Select(row => row[0]);

@@ -10,33 +10,37 @@ namespace HumanCron.Quartz.Abstractions;
 /// Bidirectional converter between natural language and Quartz.NET schedule builders
 /// </summary>
 /// <remarks>
-/// Handles both simple patterns (CronScheduleBuilder) and complex patterns (CalendarIntervalScheduleBuilder).
-/// Provides string-to-schedule and schedule-to-string conversion for Quartz.NET integration.
+/// Uses the first kind of Quartz schedule that runs exactly when the phrase says, or returns an error:
 ///
-/// Examples:
-/// - "1d at 2pm" → CronScheduleBuilder.Create("0 0 14 * * ?")
-/// - "2w on sunday at 3am" → CalendarIntervalScheduleBuilder with 2-week interval
-/// - CronScheduleBuilder → "1d at 2pm"
-/// - CalendarIntervalScheduleBuilder → "2w on sunday at 3am"
+/// 1. Cron (<see cref="CronScheduleBuilder"/>): "every day at 2pm", "every month on last friday"
+/// 2. A recurrence rule (<see cref="RecurrenceScheduleBuilder"/>) for days, weeks, months and years that cron cannot
+///    count: "every 2 weeks on sunday at 3am". It keeps the local time when the clocks change.
+/// 3. A calendar interval (<see cref="CalendarIntervalScheduleBuilder"/>) for uneven seconds, minutes and hours:
+///    "every 45 minutes". It counts real time.
+///
+/// The last two count from the start of the trigger. When the phrase names a day or a time, the trigger must start at
+/// the next time that fits, which only <see cref="CreateTriggerBuilder(string, CronTriggerMisfireInstruction)"/> can set.
+/// An app that creates its triggers again restarts the count.
 ///
 /// Misfire instructions: recurring schedules take a <see cref="CronTriggerMisfireInstruction"/>.
-/// The caller cannot know whether a given phrase yields a cron trigger or a calendar-interval
-/// trigger, and the two families share the same four policies with identical names and values,
-/// so the value is applied to whichever recurring trigger family results. One-time triggers
+/// The caller cannot know which kind of trigger a phrase yields, and the three families share the same four
+/// policies with identical names and values, so the value is applied to whichever results. One-time triggers
 /// always build a simple trigger and take <see cref="SimpleTriggerMisfireInstruction"/> directly.
 /// </remarks>
 public interface IQuartzScheduleConverter
 {
     /// <summary>
     /// Convert natural language to Quartz schedule builder
-    /// Returns CronScheduleBuilder for simple patterns, CalendarIntervalScheduleBuilder for complex patterns
     /// </summary>
+    /// <remarks>
+    /// A schedule cannot hold a start time. When it needs one, the result has a
+    /// <see cref="ParseWarningKind.StartTimeRequired"/> warning. Use CreateTriggerBuilder to have it set.
+    /// </remarks>
     /// <param name="naturalLanguage">Natural language schedule (e.g., "2w on sunday at 3am")</param>
     /// <param name="misfireInstruction">
-    /// Misfire policy (default: SmartPolicy). Applied to whichever recurring trigger family results;
-    /// a calendar-interval result receives the equivalent <see cref="CalendarIntervalTriggerMisfireInstruction"/>.
+    /// Misfire policy (default: SmartPolicy). Applied to whichever recurring trigger family results.
     /// </param>
-    /// <returns>ParseResult with IScheduleBuilder (CronScheduleBuilder or CalendarIntervalScheduleBuilder)</returns>
+    /// <returns>ParseResult with IScheduleBuilder, or an Error when Quartz cannot run exactly this</returns>
     /// <example>
     /// <code>
     /// // Use default misfire handling (SmartPolicy)
@@ -92,7 +96,7 @@ public interface IQuartzScheduleConverter
 
     /// <summary>
     /// Convert Quartz schedule builder back to natural language
-    /// Supports both CronScheduleBuilder and CalendarIntervalScheduleBuilder
+    /// Supports CronScheduleBuilder and CalendarIntervalScheduleBuilder. A recurrence rule is an error for now.
     /// </summary>
     /// <param name="scheduleBuilder">Quartz schedule builder (CronScheduleBuilder or CalendarIntervalScheduleBuilder)</param>
     /// <returns>ParseResult with natural language schedule string</returns>
@@ -110,7 +114,7 @@ public interface IQuartzScheduleConverter
 
     /// <summary>
     /// Create a pre-configured TriggerBuilder with schedule, start time, and misfire handling already set
-    /// Convenience method that handles start time calculation for CalendarInterval schedules automatically
+    /// The start time is the next time that fits the phrase, for schedules that count from there
     /// </summary>
     /// <param name="naturalLanguage">Natural language schedule (e.g., "3w on sunday at 2pm")</param>
     /// <param name="misfireInstruction">

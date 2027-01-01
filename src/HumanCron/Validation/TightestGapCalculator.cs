@@ -69,7 +69,18 @@ internal static class TightestGapCalculator
     /// The smallest real gap between two runs of a compiled schedule, measured on the clock. Clock changes do
     /// not count. TimeSpan.MaxValue when it runs at most once.
     /// </summary>
-    internal static TimeSpan Calculate(CronSchedule schedule)
+    internal static TimeSpan Calculate(CronSchedule schedule) => Calculate(schedule, RunDays(schedule));
+
+    /// <summary>
+    /// The smallest gap between two runs of a schedule that runs only on some of its dates, because it skips weeks or
+    /// months. TimeSpan.MaxValue when there is at most one run.
+    /// </summary>
+    /// <param name="schedule">The times of day</param>
+    /// <param name="dates">The dates it really runs on, in order</param>
+    internal static TimeSpan Calculate(CronSchedule schedule, IEnumerable<DateOnly> dates) =>
+        Calculate(schedule, dates.Select(date => date.DayNumber));
+
+    private static TimeSpan Calculate(CronSchedule schedule, IEnumerable<int> runDays)
     {
         var seconds = schedule.Seconds.Values(0, 59);
         var minutes = schedule.Minutes.Values(0, 59);
@@ -86,7 +97,7 @@ internal static class TightestGapCalculator
             TimeSpan.FromSeconds(1) * SmallestDifference(seconds),
             TimeSpan.FromMinutes(1) * SmallestDifference(minutes) - minuteSpan,
             TimeSpan.FromHours(1) * SmallestDifference(hours) - hourSpan,
-            TimeSpan.FromDays(1) * SmallestDifference(RunDays(schedule)) - daySpan
+            TimeSpan.FromDays(1) * SmallestDifference(runDays) - daySpan
         ];
 
         return gaps.Min() ?? TimeSpan.MaxValue;
@@ -105,7 +116,7 @@ internal static class TightestGapCalculator
         {
             // Quartz runs the weekday nearest the 31st on the last weekday of shorter months, Hangfire skips
             // them. Counting those runs for every scheduler can only make the gap shorter.
-            dates = dates.Concat((schedule with { Day = new LastWeekday() }).FireDates(firstYear, lastYear)
+            dates = dates.Union((schedule with { Day = new LastWeekday() }).FireDates(firstYear, lastYear)
                 .Where(date => DateTime.DaysInMonth(date.Year, date.Month) < nearest.Day)).Order();
         }
 
@@ -156,7 +167,10 @@ internal static class TightestGapCalculator
             ? spec.Interval
             : Math.Min(spec.Interval, SmallestGap(RangeValues.Expand(0, cycle - 1, spec.Interval, cycle), cycle));
 
-    private static bool IsPlainInterval(ScheduleSpec spec) =>
+    /// <summary>
+    /// Whether the schedule is only an interval, with or without a time to start at
+    /// </summary>
+    internal static bool IsPlainInterval(ScheduleSpec spec) =>
         spec with { TimeOfDay = null } ==
         new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone };
 

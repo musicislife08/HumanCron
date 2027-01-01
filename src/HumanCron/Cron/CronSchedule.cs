@@ -36,6 +36,15 @@ internal sealed record CronSchedule(
         SampleDates().SequenceEqual(other.SampleDates());
 
     /// <summary>
+    /// The same schedule with the days on which this scheduler really runs it. They differ for the weekday nearest
+    /// the 29th to 31st in shorter months.
+    /// </summary>
+    public CronSchedule RunBy(CronDialect dialect) =>
+        Day is NearestWeekday nearest
+            ? this with { Day = nearest with { MovesMissingDayToLastWeekday = dialect.MovesMissingDayToLastWeekday } }
+            : this;
+
+    /// <summary>
     /// The dates it runs on, in order
     /// </summary>
     public IEnumerable<DateOnly> FireDates(int firstYear, int lastYear)

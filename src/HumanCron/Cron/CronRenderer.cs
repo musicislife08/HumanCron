@@ -104,8 +104,8 @@ internal static class CronRenderer
     private static string DayOfWeek(DayRule rule, CronDialect dialect) => rule switch
     {
         DaysOfWeek weekdays => WeekdayList(weekdays.Days, dialect),
-        NthWeekday nth => WeekdayNumber(nth.Day, dialect) + (dialect.HasSpecialDays ? $"#{nth.Nth}" : ""),
-        LastDayOfWeek last => $"{WeekdayNumber(last.Day, dialect)}L",
+        NthWeekday nth => Weekday(nth.Day, dialect) + (dialect.HasSpecialDays ? $"#{nth.Nth}" : ""),
+        LastDayOfWeek last => $"{Weekday(last.Day, dialect)}L",
         _ => Unused(dialect)
     };
 
@@ -114,15 +114,14 @@ internal static class CronRenderer
     private static string WeekdayList(IReadOnlyList<DayOfWeek> days, CronDialect dialect)
     {
         var numbers = CronFormatHelpers.CompactList(days.Select(day => (int)day).Distinct().Order().ToList());
-        return dialect.Weekdays switch
-        {
-            WeekdayStyle.SundayIsZero => numbers,
-            WeekdayStyle.QuartzNames => string.Concat(numbers.Select(character =>
-                char.IsAsciiDigit(character) ? ((DayOfWeek)(character - '0')).ToString()[..3].ToUpperInvariant() : $"{character}")),
-            _ => throw new InvalidOperationException($"Unknown weekday style: {dialect.Weekdays}")
-        };
+        return string.Concat(numbers.Select(character =>
+            char.IsAsciiDigit(character) ? Weekday((DayOfWeek)(character - '0'), dialect) : $"{character}"));
     }
 
-    private static string WeekdayNumber(DayOfWeek day, CronDialect dialect) =>
-        $"{(int)day + (dialect.Weekdays == WeekdayStyle.QuartzNames ? 1 : 0)}";
+    private static string Weekday(DayOfWeek day, CronDialect dialect) => dialect.Weekdays switch
+    {
+        WeekdayStyle.SundayIsZero => $"{(int)day}",
+        WeekdayStyle.QuartzNames => day.ToString()[..3].ToUpperInvariant(),
+        _ => throw new InvalidOperationException($"Unknown weekday style: {dialect.Weekdays}")
+    };
 }

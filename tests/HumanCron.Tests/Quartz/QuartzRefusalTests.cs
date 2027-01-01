@@ -12,10 +12,10 @@ namespace HumanCron.Tests.Quartz;
 [TestFixture]
 public class QuartzRefusalTests
 {
-    [TestCase("every 2 weeks on weekdays", "weekdays")]
-    [TestCase("every 3 weeks on weekends", "weekends")]
-    [TestCase("every day in year 1900", "Year")]
-    [TestCase("every 90 minutes", "every 90 minutes")]
+    [TestCase("every 45 minutes on weekdays", "weekdays")]
+    [TestCase("every 10 days on weekends", "weekends")]
+    [TestCase("every day in year 1900", "year 1900")]
+    [TestCase("every 90 minutes on monday", "every 90 minutes")]
     public void Message_NamesWhatFailed(string phrase, string part)
     {
         var result = QuartzScheduleConverterFactory.Create()
@@ -23,10 +23,7 @@ public class QuartzRefusalTests
 
         Assert.That(result, Is.TypeOf<ParseResult<IScheduleBuilder>.Error>());
         var error = (ParseResult<IScheduleBuilder>.Error)result;
-        Assert.Multiple(() =>
-        {
-            Assert.That(error.Message, Does.Contain($"'{phrase}'").And.Contain(part));
-            Assert.That(error.Exception, Is.Not.Null);
-        });
+        Assert.That(error.Reason, Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
+        Assert.That(error.Message, Does.Contain(part));
     }
 }

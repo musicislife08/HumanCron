@@ -4,12 +4,11 @@ using HumanCron.Quartz;
 using NodaTime;
 using Quartz;
 using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
-using QuartzIntervalUnit = Quartz.IntervalUnit;
 
 namespace HumanCron.Tests.Quartz;
 
 /// <summary>
-/// Tests QuartzCalendarIntervalBuilder and QuartzCronBuilder timezone handling
+/// Tests the timezone handling of QuartzScheduleBuilder
 /// and schedule property configuration.
 ///
 /// Testing Philosophy: We test that OUR code correctly sets properties on Quartz builders
@@ -19,23 +18,23 @@ namespace HumanCron.Tests.Quartz;
 public class QuartzScheduleBuilderTests
 {
     // ========================================
-    // QuartzCalendarIntervalBuilder Tests
+    // Recurrence rules, and months and years that cron can say
     // ========================================
 
     [Test]
-    public void CalendarInterval_BuildWithUtcTimezone_SetsTimeZoneToUtc()
+    public void Recurrence_BuildWithUtcTimezone_SetsTimeZoneToUtc()
     {
         // Arrange
         var spec = new ScheduleSpec
         {
-            Interval = 1,
+            Interval = 2,
             Unit = IntervalUnit.Weeks,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act - Build the schedule
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
 
         // Create trigger to inspect properties WE set
         var trigger = TriggerBuilder.Create()
@@ -44,13 +43,13 @@ public class QuartzScheduleBuilderTests
             .Build();
 
         // Assert - Verify OUR code set the timezone correctly
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.TimeZone, Is.EqualTo(TimeZoneInfo.Utc));
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        var recurrenceTrigger = (IRecurrenceTrigger)trigger;
+        Assert.That(recurrenceTrigger.TimeZone, Is.EqualTo(TimeZoneInfo.Utc));
     }
 
     [Test]
-    public void CalendarInterval_BuildWithIanaTimezoneAmericaLosAngeles_SetsTimeZoneCorrectly()
+    public void Recurrence_BuildWithIanaTimezoneAmericaLosAngeles_SetsTimeZoneCorrectly()
     {
         // Arrange
         var spec = new ScheduleSpec
@@ -59,48 +58,48 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Weeks,
             TimeZone = DateTimeZoneProviders.Tzdb["America/Los_Angeles"]
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Assert - Verify timezone ID contains Los_Angeles or Pacific
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.TimeZone.Id, Does.Contain("Los_Angeles").Or.Contains("Pacific"));
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        var recurrenceTrigger = (IRecurrenceTrigger)trigger;
+        Assert.That(recurrenceTrigger.TimeZone.Id, Does.Contain("Los_Angeles").Or.Contains("Pacific"));
     }
 
     [Test]
-    public void CalendarInterval_BuildWithIanaTimezoneAmericaNewYork_SetsTimeZoneCorrectly()
+    public void Recurrence_BuildWithIanaTimezoneAmericaNewYork_SetsTimeZoneCorrectly()
     {
         // Arrange
         var spec = new ScheduleSpec
         {
-            Interval = 1,
+            Interval = 5,
             Unit = IntervalUnit.Months,
             TimeZone = DateTimeZoneProviders.Tzdb["America/New_York"]
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Assert - Verify timezone ID contains New_York or Eastern
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.TimeZone.Id, Does.Contain("New_York").Or.Contains("Eastern"));
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        var recurrenceTrigger = (IRecurrenceTrigger)trigger;
+        Assert.That(recurrenceTrigger.TimeZone.Id, Does.Contain("New_York").Or.Contains("Eastern"));
     }
 
     [Test]
-    public void CalendarInterval_BuildWithNullTimezone_UsesSystemDefault()
+    public void Recurrence_BuildWithNullTimezone_UsesSystemDefault()
     {
         // Arrange - ScheduleSpec defaults TimeZone to system default if not set
         var spec = new ScheduleSpec
@@ -109,28 +108,28 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Weeks
             // TimeZone not set, uses system default from ScheduleSpec
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Assert - Verify trigger has a timezone set (should be system default from spec)
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.TimeZone, Is.Not.Null);
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        var recurrenceTrigger = (IRecurrenceTrigger)trigger;
+        Assert.That(recurrenceTrigger.TimeZone, Is.Not.Null);
 
         // Verify it matches the system default timezone
         var expectedTimeZone = TimeZoneInfo.FindSystemTimeZoneById(
             DateTimeZoneProviders.Tzdb.GetSystemDefault().Id);
-        Assert.That(calendarTrigger.TimeZone.Id, Is.EqualTo(expectedTimeZone.Id));
+        Assert.That(recurrenceTrigger.TimeZone.Id, Is.EqualTo(expectedTimeZone.Id));
     }
 
     [Test]
-    public void CalendarInterval_Build3WeekInterval_SetsRepeatIntervalTo3Weeks()
+    public void Recurrence_Build3WeekInterval_CountsEveryThirdWeek()
     {
         // Arrange
         var spec = new ScheduleSpec
@@ -139,24 +138,23 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Weeks,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Assert - Verify our code set the interval properties correctly
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.RepeatInterval, Is.EqualTo(3));
-        Assert.That(calendarTrigger.RepeatIntervalUnit, Is.EqualTo(QuartzIntervalUnit.Week));
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        var recurrenceTrigger = (IRecurrenceTrigger)trigger;
+        Assert.That(recurrenceTrigger.RecurrenceRule, Is.EqualTo("FREQ=WEEKLY;INTERVAL=3;WKST=SU"));
     }
 
     [Test]
-    public void CalendarInterval_BuildMonthlyInterval_SetsRepeatIntervalUnitToMonth()
+    public void Cron_BuildMonthlyInterval_RunsOnTheFirst()
     {
         // Arrange
         var spec = new ScheduleSpec
@@ -165,24 +163,22 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Months,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
-        // Assert - Verify our code set month interval correctly
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.RepeatInterval, Is.EqualTo(1));
-        Assert.That(calendarTrigger.RepeatIntervalUnit, Is.EqualTo(QuartzIntervalUnit.Month));
+        // Assert - cron says this exactly
+        Assert.That(trigger, Is.InstanceOf<ICronTrigger>());
+        Assert.That(((ICronTrigger)trigger).CronExpressionString, Is.EqualTo("0 0 0 1 * ?"));
     }
 
     [Test]
-    public void CalendarInterval_BuildYearlyInterval_SetsRepeatIntervalUnitToYear()
+    public void Cron_BuildYearlyInterval_RunsOnJanuary1()
     {
         // Arrange
         var spec = new ScheduleSpec
@@ -191,26 +187,23 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Years,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
-        // Assert - Verify our code set year interval correctly
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.RepeatInterval, Is.EqualTo(1));
-        Assert.That(calendarTrigger.RepeatIntervalUnit, Is.EqualTo(QuartzIntervalUnit.Year));
+        // Assert - cron says this exactly
+        Assert.That(trigger, Is.InstanceOf<ICronTrigger>());
+        Assert.That(((ICronTrigger)trigger).CronExpressionString, Is.EqualTo("0 0 0 1 1 ?"));
     }
 
     [Test]
-    public void CalendarInterval_BuildWithDayPattern_ThrowsNotSupportedException()
+    public void Recurrence_BuildWithDayPattern_RunsOnThoseDays()
     {
-        // Arrange - Day patterns (weekdays/weekends) not supported with multi-interval schedules
         var spec = new ScheduleSpec
         {
             Interval = 2,
@@ -218,13 +211,11 @@ public class QuartzScheduleBuilderTests
             DayPattern = DayPattern.Weekdays,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCalendarIntervalBuilder();
 
-        // Act & Assert
-        var ex = Assert.Throws<NotSupportedException>(() => builder.Build(spec));
-        Assert.That(ex!.Message, Does.Contain("Day patterns"));
-        Assert.That(ex.Message, Does.Contain("not supported"));
-        Assert.That(ex.Message, Does.Contain("Workaround"));
+        var trigger = QuartzScheduleBuilder.Create().Accept(spec).Schedule.Build();
+
+        Assert.That(((IRecurrenceTrigger)trigger).RecurrenceRule,
+            Is.EqualTo("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=MO,TU,WE,TH,FR;BYHOUR=0;BYMINUTE=0;BYSECOND=0"));
     }
 
     /// <summary>
@@ -234,7 +225,7 @@ public class QuartzScheduleBuilderTests
     /// exactly the StartAt instant and the second one interval later.
     /// </summary>
     [Test]
-    public void CalendarInterval_WeekIntervalWithFutureStartAt_FirstFireIsStartAt()
+    public void Recurrence_WeekIntervalWithFutureStartAt_FirstFireIsStartAt()
     {
         // Arrange
         var spec = new ScheduleSpec
@@ -247,7 +238,7 @@ public class QuartzScheduleBuilderTests
 
         // Act
         var trigger = TriggerBuilder.Create()
-            .WithSchedule(new QuartzCalendarIntervalBuilder().Build(spec))
+            .WithSchedule(QuartzScheduleBuilder.Create().Accept(spec).Schedule)
             .StartAt(startAt)
             .Build();
         var first = trigger.GetFireTimeAfter(startAt.AddSeconds(-1));
@@ -259,7 +250,7 @@ public class QuartzScheduleBuilderTests
     }
 
     // ========================================
-    // QuartzCronBuilder Tests
+    // Cron
     // ========================================
 
     [Test]
@@ -272,10 +263,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Days,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act - Build the schedule
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
 
         // Create trigger to inspect properties WE set
         var trigger = TriggerBuilder.Create()
@@ -299,10 +290,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Days,
             TimeZone = DateTimeZoneProviders.Tzdb["America/New_York"]
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -324,10 +315,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Days,
             TimeZone = DateTimeZoneProviders.Tzdb["America/Los_Angeles"]
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -349,10 +340,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Days,
             TimeZone = DateTimeZoneProviders.Tzdb["Europe/London"]
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -375,10 +366,10 @@ public class QuartzScheduleBuilderTests
             TimeOfDay = new TimeOnly(14, 30),
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -404,10 +395,10 @@ public class QuartzScheduleBuilderTests
             DayPattern = DayPattern.Weekdays,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -433,10 +424,10 @@ public class QuartzScheduleBuilderTests
             TimeOfDay = new TimeOnly(9, 0),
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -460,10 +451,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Days
             // TimeZone not set, uses system default from ScheduleSpec
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -490,10 +481,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Seconds,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -517,10 +508,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Minutes,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -544,10 +535,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Hours,
             TimeZone = DateTimeZone.Utc
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -569,33 +560,33 @@ public class QuartzScheduleBuilderTests
     [TestCase("Europe/Paris")]
     [TestCase("Asia/Tokyo")]
     [TestCase("Australia/Sydney")]
-    public void CalendarInterval_BuildWithVariousIanaTimezones_SetsTimeZoneCorrectly(string ianaTimezoneId)
+    public void Recurrence_BuildWithVariousIanaTimezones_SetsTimeZoneCorrectly(string ianaTimezoneId)
     {
         // Arrange
         var spec = new ScheduleSpec
         {
-            Interval = 1,
+            Interval = 2,
             Unit = IntervalUnit.Weeks,
             TimeZone = DateTimeZoneProviders.Tzdb[ianaTimezoneId]
         };
-        var builder = new QuartzCalendarIntervalBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Assert - Verify timezone is set and not null
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        var calendarTrigger = (ICalendarIntervalTrigger)trigger;
-        Assert.That(calendarTrigger.TimeZone, Is.Not.Null);
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        var recurrenceTrigger = (IRecurrenceTrigger)trigger;
+        Assert.That(recurrenceTrigger.TimeZone, Is.Not.Null);
 
         // Verify timezone ID contains part of the IANA ID (converted to BCL format)
         // BCL may use different naming conventions, so we check for key parts
         var cityName = ianaTimezoneId.Split('/').Last();
-        Assert.That(calendarTrigger.TimeZone.Id, Does.Contain(cityName).IgnoreCase
+        Assert.That(recurrenceTrigger.TimeZone.Id, Does.Contain(cityName).IgnoreCase
             .Or.Not.EqualTo(TimeZoneInfo.Utc.Id)); // At minimum, not UTC
     }
 
@@ -612,10 +603,10 @@ public class QuartzScheduleBuilderTests
             Unit = IntervalUnit.Days,
             TimeZone = DateTimeZoneProviders.Tzdb[ianaTimezoneId]
         };
-        var builder = new QuartzCronBuilder();
+        var builder = QuartzScheduleBuilder.Create();
 
         // Act
-        var scheduleBuilder = builder.Build(spec);
+        var scheduleBuilder = builder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()

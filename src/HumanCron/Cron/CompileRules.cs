@@ -16,13 +16,19 @@ internal static class CompileRules
     /// The first problem, or null when <see cref="CronScheduleBuilder"/> can build the schedule
     /// </summary>
     public static CompileRefusal? FindProblem(ScheduleSpec spec, SuggestionTarget target) =>
+        FindContradiction(spec, target)
+        ?? (IsEven(spec) ? null : IntervalAdvice.Refuse(spec, target.Name))
+        ?? FindProblemInResult(spec, CronScheduleBuilder.Build(spec), target);
+
+    /// <summary>
+    /// The first problem that has nothing to do with how even the interval is, so that no scheduler can run it
+    /// </summary>
+    public static CompileRefusal? FindContradiction(ScheduleSpec spec, SuggestionTarget target) =>
         FindUnusablePart(spec)
         ?? FindDayAndWeekday(spec, target)
         ?? FindMissingDay(spec, target)
         ?? FindUnusedTime(spec)
-        ?? FindMonthsChosenTwice(spec)
-        ?? (IsEven(spec) ? null : IntervalAdvice.Refuse(spec, target.Name))
-        ?? FindProblemInResult(spec, CronScheduleBuilder.Build(spec), target);
+        ?? FindMonthsChosenTwice(spec);
 
     /// <summary>
     /// A message about a part of a refused phrase that the target lacks, which is then the better reason
@@ -241,7 +247,10 @@ internal static class CompileRules
         _ => spec.Interval == 1
     };
 
-    private static CompileRefusal? FindProblemInResult(ScheduleSpec spec, CronSchedule schedule, SuggestionTarget target) =>
+    /// <summary>
+    /// The first problem with the days and times themselves: dates that never occur, or runs after the closing hour
+    /// </summary>
+    public static CompileRefusal? FindProblemInResult(ScheduleSpec spec, CronSchedule schedule, SuggestionTarget target) =>
         FindDateThatNeverOccurs(spec, schedule) ?? FindRunAfterClosingHour(spec, schedule, target);
 
     private static CompileRefusal? FindDateThatNeverOccurs(ScheduleSpec spec, CronSchedule schedule)

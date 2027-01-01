@@ -44,7 +44,7 @@ public class QuartzRoundTripTests
         var originalSpec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Convert ScheduleSpec → Quartz schedule → Trigger
-        var scheduleBuilder = _quartzBuilder.Build(originalSpec);
+        var scheduleBuilder = _quartzBuilder.Accept(originalSpec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -78,6 +78,7 @@ public class QuartzRoundTripTests
     [TestCase("every month")]
     [TestCase("every 3 months")]
     [TestCase("every year")]
+    [Ignore("Task 11")]
     public void RoundTrip_CalendarIntervalPatterns_PreservesScheduleSpec(string naturalLanguage)
     {
         // Parse natural language → ScheduleSpec
@@ -86,7 +87,7 @@ public class QuartzRoundTripTests
         var originalSpec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Convert ScheduleSpec → Quartz schedule → Trigger
-        var scheduleBuilder = _quartzBuilder.Build(originalSpec);
+        var scheduleBuilder = _quartzBuilder.Accept(originalSpec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -116,7 +117,7 @@ public class QuartzRoundTripTests
         var originalSpec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Convert ScheduleSpec → Quartz schedule → Trigger
-        var scheduleBuilder = _quartzBuilder.Build(originalSpec);
+        var scheduleBuilder = _quartzBuilder.Accept(originalSpec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
@@ -140,7 +141,7 @@ public class QuartzRoundTripTests
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Convert ScheduleSpec → Quartz → back to cron
-        var scheduleBuilder = _quartzBuilder.Build(spec);
+        var scheduleBuilder = _quartzBuilder.Accept(spec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()

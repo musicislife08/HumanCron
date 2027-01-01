@@ -2,14 +2,14 @@ using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Abstractions;
 using HumanCron.Converters.Duration;
+using HumanCron.Cron;
 using HumanCron.Quartz.Abstractions;
 using HumanCron.Quartz.Helpers;
 using HumanCron.Utilities;
 using Quartz;
 using System;
-using System.Linq;
+using System.Globalization;
 using NodaTime;
-using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
 // ReSharper disable MemberCanBePrivate.Global
 
 namespace HumanCron.Quartz.Converters;
@@ -20,12 +20,8 @@ namespace HumanCron.Quartz.Converters;
 /// </summary>
 public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
 {
-    // Maximum input length to prevent DoS attacks via extremely long strings
-    private const int MaxInputLength = 1000;
-
-    private readonly IScheduleParser _parser;
     private readonly IScheduleFormatter _formatter;
-    private readonly QuartzScheduleBuilder _quartzBuilder;
+    private readonly PhraseTranslator<QuartzSchedulePlan> _translator;
     private readonly QuartzScheduleParser _quartzParser;
     private readonly DateTimeZone _localTimeZone;
     private readonly IHumanDurationConverter _durationConverter;
@@ -39,10 +35,10 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
     /// <param name="localTimeZone">Server's local timezone (GetSystemDefault() in production, explicit timezone in tests)</param>
     internal QuartzScheduleConverter(IScheduleParser parser, IScheduleFormatter formatter, IClock clock, DateTimeZone localTimeZone)
     {
-        _parser = parser ?? throw new ArgumentNullException(nameof(parser));
+        ArgumentNullException.ThrowIfNull(parser);
         _formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
         _localTimeZone = localTimeZone ?? throw new ArgumentNullException(nameof(localTimeZone));
-        _quartzBuilder = new QuartzScheduleBuilder(clock ?? throw new ArgumentNullException(nameof(clock)));
+        _translator = new QuartzScheduleBuilder(clock).CreateTranslator(parser);
         _quartzParser = new QuartzScheduleParser();
         _durationConverter = new HumanDurationConverter(clock);
     }
@@ -92,83 +88,47 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         Parsing.ScheduleParserOptions options,
         CronTriggerMisfireInstruction misfireInstruction = CronTriggerMisfireInstruction.SmartPolicy)
     {
-        ArgumentNullException.ThrowIfNull(options);
-
-        if (string.IsNullOrWhiteSpace(naturalLanguage))
+        var planResult = CreatePlan(naturalLanguage, options, misfireInstruction);
+        if (planResult is not ParseResult<QuartzSchedulePlan>.Success success)
         {
-            return new ParseResult<IScheduleBuilder>.Error("Natural language input cannot be empty", ParseErrorReason.NotUnderstood);
+            var error = (ParseResult<QuartzSchedulePlan>.Error)planResult;
+            return new ParseResult<IScheduleBuilder>.Error(error.Message, error.Reason, error.Exception);
         }
 
-        if (naturalLanguage.Length > MaxInputLength)
+        return new ParseResult<IScheduleBuilder>.Success(success.Value.Schedule)
         {
-            return new ParseResult<IScheduleBuilder>.Error(
-                $"Natural language input exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
-        }
-
-        // Step 1: Parse natural language to ScheduleSpec
-        var parseResult = _parser.Parse(naturalLanguage, options);
-        if (parseResult is not ParseResult<ScheduleSpec>.Success success)
-        {
-            var error = (ParseResult<ScheduleSpec>.Error)parseResult;
-            return new ParseResult<IScheduleBuilder>.Error(error.Message, error.Reason);
-        }
-
-        var spec = success.Value;
-
-        if (!TimeZoneConverter.TryToTimeZoneInfo(spec.TimeZone, out _))
-        {
-            return new ParseResult<IScheduleBuilder>.Error(
-                $"Quartz cannot use the time zone '{spec.TimeZone.Id}' because this computer does not recognize it. " +
-                "Use a named time zone such as 'America/New_York'.",
-                ParseErrorReason.NotSupportedByTarget);
-        }
-
-        // Step 2: Build Quartz schedule from ScheduleSpec
-        try
-        {
-            var scheduleBuilder = _quartzBuilder.Build(spec);
-
-            // Step 3: Apply misfire instruction to the schedule builder
-            scheduleBuilder = MisfireInstructionHelper.ApplyMisfireInstruction(scheduleBuilder, misfireInstruction);
-
-            return new ParseResult<IScheduleBuilder>.Success(scheduleBuilder) { Warnings = success.Warnings };
-        }
-        catch (FormatException ex) // Quartz rejects the cron expression, e.g. a year it does not support
-        {
-            return new ParseResult<IScheduleBuilder>.Error(
-                $"Quartz cannot schedule '{naturalLanguage}': {DescribeRejection(spec, ex)}",
-                ParseErrorReason.NotSupportedByTarget, ex);
-        }
-        catch (NotSupportedException ex) // Calendar intervals cannot skip days, e.g. every 2 weeks on weekdays
-        {
-            var days = spec.DayPattern == DayPattern.Weekends ? "weekends" : "weekdays";
-            return new ParseResult<IScheduleBuilder>.Error(
-                $"Quartz cannot schedule '{naturalLanguage}': it cannot limit a schedule counted in " +
-                $"{spec.Unit.ToString().ToLowerInvariant()} to {days}",
-                ParseErrorReason.NotSupportedByTarget, ex);
-        }
+            Warnings = success.Value.StartAt is { } startAt
+                ? [.. success.Warnings, StartTimeWarning(startAt, options.TimeZone)]
+                : success.Warnings
+        };
     }
 
-    // Quartz words its range errors plainly, but describes steps in cron terms
-    private static string DescribeRejection(ScheduleSpec spec, FormatException ex)
+    private ParseResult<QuartzSchedulePlan> CreatePlan(
+        string naturalLanguage, Parsing.ScheduleParserOptions options, CronTriggerMisfireInstruction misfireInstruction)
     {
-        if (spec.MinuteStep == 0 || spec.HourStep == 0 || spec.DayStep == 0)
-        {
-            return "a step of 0 never moves forward, so use 1 or more";
-        }
+        var result = _translator.Translate(naturalLanguage, options);
+        return result is ParseResult<QuartzSchedulePlan>.Success success
+            ? success with
+            {
+                Value = success.Value with
+                {
+                    Schedule = MisfireInstructionHelper.ApplyMisfireInstruction(success.Value.Schedule, misfireInstruction)
+                }
+            }
+            : result;
+    }
 
-        var largestStep = spec.Unit switch
-        {
-            IntervalUnit.Seconds or IntervalUnit.Minutes => 59,
-            IntervalUnit.Hours => 23,
-            IntervalUnit.Days => 31,
-            _ => int.MaxValue
-        };
-
-        return spec.Interval > largestStep
-            ? $"it cannot repeat every {spec.Interval} {spec.Unit.ToString().ToLowerInvariant()}, " +
-              $"the largest step is {largestStep}"
-            : ex.Message;
+    /// <summary>
+    /// A schedule cannot hold the start time it counts from. Only the trigger can.
+    /// </summary>
+    private static ParseWarning StartTimeWarning(DateTimeOffset startAt, DateTimeZone timeZone)
+    {
+        var start = Instant.FromDateTimeOffset(startAt).InZone(timeZone);
+        return new ParseWarning(
+            ParseWarningKind.StartTimeRequired,
+            $"This schedule starts counting on {start.Date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)} at " +
+            $"{PhraseText.Time(start.TimeOfDay.ToTimeOnly())} ({timeZone.Id}), and it cannot hold that start time itself. " +
+            "CreateTriggerBuilder creates a trigger that starts then. Otherwise, set the start time of your trigger.");
     }
 
     public ParseResult<string> ToNaturalLanguage(IScheduleBuilder? scheduleBuilder)
@@ -193,41 +153,6 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         return new ParseResult<string>.Success(naturalLanguage) { Warnings = success.Warnings };
     }
 
-    /// <summary>
-    /// Calculate the appropriate start time for a schedule with constraints
-    /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "2w on sunday at 2pm")</param>
-    /// <param name="referenceTime">Optional reference time (defaults to UTC now)</param>
-    /// <param name="userTimezone">User's timezone for interpreting times (null = use Local timezone)</param>
-    /// <returns>The calculated start time, or null if no special start time is needed</returns>
-    internal ParseResult<DateTimeOffset?> CalculateStartTime(
-        string naturalLanguage,
-        DateTimeOffset? referenceTime = null,
-        DateTimeZone? userTimezone = null)
-    {
-        return CalculateStartTime(
-            naturalLanguage,
-            new Parsing.ScheduleParserOptions { TimeZone = userTimezone ?? _localTimeZone },
-            referenceTime);
-    }
-
-    internal ParseResult<DateTimeOffset?> CalculateStartTime(
-        string naturalLanguage,
-        Parsing.ScheduleParserOptions options,
-        DateTimeOffset? referenceTime = null)
-    {
-        var parseResult = _parser.Parse(naturalLanguage, options);
-        if (parseResult is not ParseResult<ScheduleSpec>.Success success)
-        {
-            var error = (ParseResult<ScheduleSpec>.Error)parseResult;
-            return new ParseResult<DateTimeOffset?>.Error(error.Message, error.Reason);
-        }
-
-        var spec = success.Value;
-        var startTime = _quartzBuilder.CalculateStartTime(spec, referenceTime);
-        return new ParseResult<DateTimeOffset?>.Success(startTime) { Warnings = success.Warnings };
-    }
-
     public ParseResult<TriggerBuilder<IJob>> CreateTriggerBuilder(
         string naturalLanguage,
         CronTriggerMisfireInstruction misfireInstruction = CronTriggerMisfireInstruction.SmartPolicy)
@@ -244,41 +169,20 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         Parsing.ScheduleParserOptions options,
         CronTriggerMisfireInstruction misfireInstruction = CronTriggerMisfireInstruction.SmartPolicy)
     {
-        ArgumentNullException.ThrowIfNull(options);
-
-        // Get the schedule builder with misfire instruction applied
-        // (ToQuartzSchedule validates input - null/empty/length checks)
-        var scheduleResult = ToQuartzSchedule(naturalLanguage, options, misfireInstruction);
-        if (scheduleResult is not ParseResult<IScheduleBuilder>.Success scheduleSuccess)
+        var planResult = CreatePlan(naturalLanguage, options, misfireInstruction);
+        if (planResult is not ParseResult<QuartzSchedulePlan>.Success success)
         {
-            var error = (ParseResult<IScheduleBuilder>.Error)scheduleResult;
+            var error = (ParseResult<QuartzSchedulePlan>.Error)planResult;
             return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Reason, error.Exception);
         }
 
-        // Calculate start time (null if not needed)
-        var startTimeResult = CalculateStartTime(naturalLanguage, options);
-        if (startTimeResult is not ParseResult<DateTimeOffset?>.Success startSuccess)
+        var triggerBuilder = TriggerBuilder.Create().WithSchedule(success.Value.Schedule);
+        if (success.Value.StartAt is { } startAt)
         {
-            var error = (ParseResult<DateTimeOffset?>.Error)startTimeResult;
-            return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Reason, error.Exception);
+            triggerBuilder.StartAt(startAt);
         }
 
-        // Create TriggerBuilder with schedule and optional start time
-        var triggerBuilder = TriggerBuilder.Create()
-            .WithSchedule(scheduleSuccess.Value);
-
-        // Set start time if calculated (for CalendarInterval schedules with constraints)
-        if (startSuccess.Value is { } startTime)
-        {
-            // Explicitly convert to UTC to ensure Quartz interprets it correctly
-            triggerBuilder.StartAt(startTime.ToUniversalTime());
-        }
-
-        // Both steps parse the same phrase, so the union drops the repeated warnings
-        return new ParseResult<TriggerBuilder<IJob>>.Success(triggerBuilder)
-        {
-            Warnings = [.. scheduleSuccess.Warnings.Union(startSuccess.Warnings)]
-        };
+        return new ParseResult<TriggerBuilder<IJob>>.Success(triggerBuilder) { Warnings = success.Warnings };
     }
 
     /// <inheritdoc/>

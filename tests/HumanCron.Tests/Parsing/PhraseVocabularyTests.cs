@@ -19,7 +19,6 @@ public class PhraseVocabularyTests
             .Concat(PhraseRows.NotSupportedByTarget)
             .Concat(PhraseRows.CalendarIntervals)
             .Select(row => row[0])
-            .Concat(PhraseRows.CalendarRefusals)
             .Distinct();
 
     [TestCaseSource(nameof(ValidPhrases))]

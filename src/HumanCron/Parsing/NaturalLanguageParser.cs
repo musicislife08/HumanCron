@@ -79,7 +79,7 @@ internal sealed class NaturalLanguageParser : IScheduleParser
         ParseResult<ScheduleSpec>.Success parsed, string naturalLanguage, ScheduleParserOptions options)
     {
         if (options.Mode == TranslationMode.Strict && options.MinInterval is { } minInterval &&
-            MinIntervalFloor.FindViolation(TightestGapCalculator.Calculate(parsed.Value), minInterval, naturalLanguage) is { } violation)
+            new MinIntervalFloor(minInterval, naturalLanguage).FindViolation(TightestGapCalculator.Calculate(parsed.Value)) is { } violation)
         {
             return new ParseResult<ScheduleSpec>.Error(violation, ParseErrorReason.BelowMinInterval);
         }

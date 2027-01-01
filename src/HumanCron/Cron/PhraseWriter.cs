@@ -42,6 +42,16 @@ internal static class PhraseWriter
     }
 
     /// <summary>
+    /// What limits an interval shorter than a day: "on monday in january", or null when nothing does.
+    /// The time is not a limit, because such an interval starts counting there.
+    /// </summary>
+    public static string? Limits(ScheduleSpec spec)
+    {
+        var limits = Write(spec with { TimeOfDay = null })[Interval(spec).Length..].Trim();
+        return limits == "" ? null : limits;
+    }
+
+    /// <summary>
     /// "monday", "weekdays", "monday,friday", or null when no weekday is chosen
     /// </summary>
     public static string? Weekdays(ScheduleSpec spec) => spec switch

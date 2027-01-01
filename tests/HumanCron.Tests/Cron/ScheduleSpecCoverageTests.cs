@@ -1,7 +1,13 @@
 using HumanCron.Cron;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
+using HumanCron.Quartz;
+using HumanCron.Tests.Converters;
 using NodaTime;
+using NodaTime.Testing;
+using Quartz;
+using Quartz.Extensibility;
+using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
 
 namespace HumanCron.Tests.Cron;
 
@@ -73,6 +79,50 @@ public class ScheduleSpecCoverageTests
         {
             Assert.That(schedule.HasSameFireTimes(other), Is.False, $"{property} was dropped");
         }
+    }
+
+    /// <summary>
+    /// The same for Quartz, whose other two kinds of schedules do not go through cron. Every pair also runs with
+    /// intervals that cron cannot count.
+    /// </summary>
+    [TestCaseSource(nameof(Properties))]
+    public void Property_ChangesWhenQuartzRunsItOrIsRefused(string property)
+    {
+        Assert.That(Specs, Does.ContainKey(property), $"{property} has no test spec. Check that Quartz uses it.");
+        ScheduleSpec[] intervals =
+        [
+            Spec(2, IntervalUnit.Days), Spec(2, IntervalUnit.Weeks), Spec(5, IntervalUnit.Months), Spec(2, IntervalUnit.Years),
+            Spec(45, IntervalUnit.Seconds), Spec(45, IntervalUnit.Minutes), Spec(5, IntervalUnit.Hours)
+        ];
+        var pairs = property switch
+        {
+            nameof(ScheduleSpec.Interval) => intervals.Select(spec => new[] { spec, spec with { Interval = spec.Interval + 2 } }),
+            nameof(ScheduleSpec.Unit) => intervals.Zip(intervals.Skip(1), (first, second) => new[] { first, second }),
+            // The closing hour only matters when something runs later in that hour
+            nameof(ScheduleSpec.EndsOnTheHour) => intervals.Select(interval => Specs[property]
+                .Select(spec => spec with { Interval = interval.Interval, Unit = interval.Unit, MinuteList = [0, 30] }).ToArray()),
+            _ => intervals.Select(interval => Specs[property].Select(spec => spec with { Interval = interval.Interval, Unit = interval.Unit }).ToArray())
+        };
+
+        foreach (var pair in pairs.Prepend(Specs[property]))
+        {
+            if (QuartzRuns(pair[0]) is { } without && QuartzRuns(pair[1]) is { } with)
+            {
+                Assert.That(with, Is.Not.EqualTo(without), $"{property} was dropped from {pair[1]}");
+            }
+        }
+    }
+
+    /// <summary>The first runs, or null when Quartz refuses</summary>
+    private static List<Instant>? QuartzRuns(ScheduleSpec spec)
+    {
+        if (new QuartzScheduleBuilder(new FakeClock(QuartzConverting.Now)).Build(spec) is not ParseResult<QuartzSchedulePlan>.Success(var plan))
+        {
+            return null;
+        }
+
+        var trigger = TriggerBuilder.Create().WithSchedule(plan.Schedule).StartAt(plan.StartAt ?? QuartzConverting.Now.ToDateTimeOffset()).Build();
+        return QuartzConverting.Runs((IOperableTrigger)trigger).Take(400).ToList();
     }
 
     [Test]
