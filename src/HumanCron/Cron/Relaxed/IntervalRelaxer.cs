@@ -20,37 +20,77 @@ internal static class IntervalRelaxer
     private static readonly IReadOnlyList<ScheduleSpec> MonthsAndYears =
         IntervalAdvice.EvenIntervals.Where(even => even.Unit is IntervalUnit.Months or IntervalUnit.Years).ToList();
 
-    /// <summary>Two and three weeks run on two days of the month, so they work too</summary>
-    private static readonly IReadOnlyList<ScheduleSpec> WeeksAndLonger =
-        [Every(1, IntervalUnit.Weeks), Every(2, IntervalUnit.Weeks), Every(3, IntervalUnit.Weeks), .. MonthsAndYears];
-
     /// <param name="draft">The phrase with the changes so far</param>
     /// <param name="asked">The phrase as it was written, for the message</param>
     /// <param name="dialect">Where it runs</param>
     public static Draft Relax(Draft draft, ScheduleSpec asked, CronDialect dialect)
     {
         var spec = IntervalUnits.Simplify(draft.Spec);
-        if (spec.Unit == IntervalUnit.Seconds && dialect.Seconds == SecondsField.None)
+        if (spec is { Unit: IntervalUnit.Seconds, Interval: not 60 } && dialect.Seconds == SecondsField.None)
         {
             return ToMinutes(draft with { Spec = spec }).Because(Refuse(asked, dialect));
         }
 
-        if (CompileRules.IsEven(spec) && !SkipsChosenValues(spec) && !IsWeekInDayRange(spec))
+        if (CompileRules.IsEven(spec) && !SkipsChosenValues(spec) && !ChangesInDayRange(spec, dialect))
         {
             return draft with { Spec = spec };
         }
 
-        var relaxed = Relax(draft with { Spec = IntervalUnits.InLargestUnit(draft.Spec) }, dialect);
+        var largest = IntervalUnits.InLargestUnit(draft.Spec);
+        if (largest is { Unit: IntervalUnit.Weeks, Interval: 1, DayStart: not null } && DayRuleReader.OfWeek(largest).Count > 0)
+        {
+            return draft with { Spec = largest with { DayStep = null } }; // every Monday of the range
+        }
+
+        var relaxed = Relax(draft with { Spec = largest }, dialect);
 
         // A week is exactly 7 days, but it has to start on some weekday
-        if (IsAWeek(draft.Spec) && relaxed.Spec is { Unit: IntervalUnit.Weeks, Interval: 1 })
+        if (largest is { Unit: IntervalUnit.Weeks, Interval: 1 } && relaxed.Spec is { Unit: IntervalUnit.Weeks, Interval: 1 })
         {
             return DayRuleReader.OfWeek(draft.Spec).Count > 0
                 ? relaxed
                 : relaxed.Because($"{dialect.Name} can run {PhraseWriter.Interval(asked)} only on a fixed weekday, and none is named.");
         }
 
-        return relaxed.Because(Refuse(asked, dialect));
+        return relaxed.Because(Refuse(asked, dialect) + DescribeLostWeekday(draft, relaxed, dialect));
+    }
+
+    /// <summary>
+    /// Why "on monday" became dates, when the interval changed the weekday too. A range of days has its own message.
+    /// </summary>
+    private static string DescribeLostWeekday(Draft before, Draft after, CronDialect dialect) =>
+        before.Spec.DayStart is null && PhraseWriter.Weekdays(before.Spec) is { } weekdays &&
+        PhraseWriter.Weekdays(after.Spec) is null && after.Day is null or DaysOfMonth
+            ? dialect.BothDayFieldsMatch
+                ? $" It also cannot pick the first day of \"on {weekdays}\", so it uses the date."
+                : $" It also cannot combine \"on {weekdays}\" with dates, so it uses dates only."
+            : "";
+
+    /// <summary>
+    /// The first weekday as the phrase lists them, or Monday to Friday as one rule
+    /// </summary>
+    public static DayRule FirstOf(ScheduleSpec spec) => DayRuleReader.OfWeek(spec)[0].Days switch
+    {
+        [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday] => new NearestWeekday(1),
+        _ => new NthWeekday(FirstWeekday(spec), 1)
+    };
+
+    public static DayOfWeek FirstWeekday(ScheduleSpec spec) => spec.DayPattern switch
+    {
+        DayPattern.Weekdays => DayOfWeek.Monday,
+        DayPattern.Weekends => DayOfWeek.Saturday,
+        _ => spec.DayOfWeek ?? spec.DayOfWeekStart ?? spec.DayOfWeekList![0]
+    };
+
+    /// <summary>
+    /// The number of days whose step through the month runs about as often, or null when only months do
+    /// </summary>
+    public static int? DayStep(double days)
+    {
+        var whole = NearestWhole(days);
+        return whole >= LongestMonth || Math.Ceiling((double)LongestMonth / whole) * days / LongestMonth > IntervalAdvice.LargestStepRatio
+            ? null
+            : whole;
     }
 
     /// <summary>
@@ -80,7 +120,7 @@ internal static class IntervalRelaxer
                 draft with { Spec = WithinTheDay(spec) },
             IntervalUnit.Months => draft with { Spec = FitsAsStep(spec, 12, 0) ? spec : spec with { Interval = 1, Unit = IntervalUnit.Years } },
             IntervalUnit.Years => draft with { Spec = spec with { Interval = 1 } },
-            _ when spec.DayStart.HasValue => draft with { Spec = DayRangeRelaxer.Spread(spec) },
+            _ when spec.DayStart.HasValue => DayRangeRelaxer.Relax(draft, dialect),
             _ when DayRuleReader.OfMonth(spec).Count > 0 => draft with { Spec = spec with { Interval = 1, Unit = IntervalUnit.Days } },
             _ when DayRuleReader.OfWeek(spec) is [var weekdays] => OnWeekdays(draft, weekdays.Days, dialect),
             IntervalUnit.Weeks => InWeeks(draft, spec.Interval),
@@ -143,17 +183,13 @@ internal static class IntervalRelaxer
     /// </summary>
     private static Draft InDays(Draft draft, double days)
     {
-        var whole = NearestWhole(days);
-        var runsPerMonth = Math.Ceiling((double)LongestMonth / whole);
-        return whole switch
+        var daily = draft.Spec with { Interval = 1, Unit = IntervalUnit.Days };
+        return DayStep(days) switch
         {
-            _ when whole >= LongestMonth || runsPerMonth * days / LongestMonth > IntervalAdvice.LargestStepRatio => draft with { Spec = InMonths(draft.Spec, days) },
-            7 or 14 or 21 => InWeeks(draft, whole / 7),
-            1 => draft with { Spec = draft.Spec with { Interval = 1, Unit = IntervalUnit.Days } },
-            _ => draft with
-            {
-                Spec = draft.Spec with { Interval = 1, Unit = IntervalUnit.Days }, Day = new DaysOfMonth(new Step(1, null, whole))
-            }
+            null => draft with { Spec = InMonths(draft.Spec, days) },
+            1 => draft with { Spec = daily },
+            7 or 14 or 21 => InWeeks(draft, NearestWhole(days) / 7),
+            { } step => draft with { Spec = daily, Day = new DaysOfMonth(new Step(1, null, step)) }
         };
     }
 
@@ -169,18 +205,54 @@ internal static class IntervalRelaxer
     }
 
     /// <summary>
-    /// A day counts only when it is one of the weekdays, so every 2 days on Monday is every second Monday
+    /// The interval is relaxed first, and the weekdays stay where the scheduler can combine them with dates
     /// </summary>
     private static Draft OnWeekdays(Draft draft, IReadOnlyList<DayOfWeek> weekdays, CronDialect dialect)
     {
         var spec = draft.Spec;
-        var closest = IntervalAdvice.FindClosest(IntervalAdvice.Days(spec) * (spec.Unit == IntervalUnit.Weeks ? 1 : 7), WeeksAndLonger);
-        if (closest is { Unit: IntervalUnit.Weeks, Interval: 1 })
+        if (spec.Unit == IntervalUnit.Weeks)
+        {
+            return InWeeksOnWeekdays(draft, spec.Interval, weekdays, dialect);
+        }
+
+        var days = IntervalAdvice.Days(spec);
+        var daily = CompileRules.WithoutWeekdays(spec) with { Interval = 1, Unit = IntervalUnit.Days };
+        switch (DayStep(days))
+        {
+            case null:
+                var monthly = InMonths(CompileRules.WithoutWeekdays(spec), days);
+                return new Draft(monthly, DayRelaxer.Fit(FirstOf(spec), draft.Build(), dialect), draft.Problems);
+            case 1:
+                return draft with { Spec = spec with { Interval = 1, Unit = IntervalUnit.Days } };
+            case 7 or 14 or 21:
+                return InWeeksOnWeekdays(draft, NearestWhole(days) / 7, weekdays, dialect);
+            case { } step when dialect.BothDayFieldsMatch:
+                var both = new WeekdaysOnDates(new DaysOfMonth(new Step(1, null, step)), weekdays);
+
+                // Every 10 days in January can miss Monday for a whole year
+                return draft with
+                {
+                    Spec = daily,
+                    Day = DayRelaxer.MissesAYear(draft.Build() with { Day = both }) ? FirstOf(spec) : both
+                };
+            default:
+                // Only some of the counted days are one of the weekdays
+                var distance = days * 7 / weekdays.Count;
+                return DayStep(distance) is null
+                    ? draft with { Spec = InMonths(daily, distance) }
+                    : draft with { Spec = daily, Day = DayRangeRelaxer.Spread(DayRangeRelaxer.WholeMonth, distance) };
+        }
+    }
+
+    private static Draft InWeeksOnWeekdays(Draft draft, int interval, IReadOnlyList<DayOfWeek> weekdays, CronDialect dialect)
+    {
+        var spec = draft.Spec;
+        if (interval == 1)
         {
             return draft with { Spec = spec with { Interval = 1, Unit = IntervalUnit.Weeks } };
         }
 
-        IReadOnlyList<int> weeks = closest.Unit == IntervalUnit.Weeks ? [1, 1 + closest.Interval] : [1];
+        IReadOnlyList<int> weeks = interval < 4 ? [1, 1 + interval] : [1];
         DayRule day = (weeks, weekdays) switch
         {
             // Where a date and a weekday cannot both match, as many days from the start of each week
@@ -189,34 +261,56 @@ internal static class IntervalRelaxer
             ([1], [var weekday]) => new NthWeekday(weekday, 1),
             _ => new WeekdaysInWeeks(weeks, weekdays)
         };
+        var rest = CompileRules.WithoutWeekdays(spec);
 
-        return draft with
-        {
-            Day = day,
-            Spec = CompileRules.WithoutWeekdays(spec) with
-            {
-                Interval = closest.Unit == IntervalUnit.Weeks ? 1 : closest.Interval,
-                Unit = closest.Unit == IntervalUnit.Weeks ? IntervalUnit.Months : closest.Unit
-            }
-        };
+        return draft with { Day = day, Spec = interval < 4 ? rest with { Interval = 1, Unit = IntervalUnit.Months } : InMonths(rest, interval * 7) };
     }
 
-    private static bool IsAWeek(ScheduleSpec spec) =>
-        IntervalUnits.InLargestUnit(spec) is { Unit: IntervalUnit.Weeks, Interval: 1 };
+    /// <summary>
+    /// A week has to start on a weekday, which a range alone does not name. Some combinations of days with a weekday
+    /// also change, because only whole weeks and short steps keep the weekday.
+    /// </summary>
+    private static bool ChangesInDayRange(ScheduleSpec spec, CronDialect dialect)
+    {
+        if (spec is not { DayStart: not null, Unit: IntervalUnit.Days or IntervalUnit.Weeks })
+        {
+            return false;
+        }
 
-    private static bool IsWeekInDayRange(ScheduleSpec spec) => spec is { Unit: IntervalUnit.Weeks, DayStart: not null };
+        var hasWeekday = DayRuleReader.OfWeek(spec).Count > 0;
+        return spec.Unit == IntervalUnit.Weeks
+            ? spec.Interval > 1 || !hasWeekday
+            : hasWeekday && spec.Interval > 1 &&
+              (!dialect.BothDayFieldsMatch || spec.Interval % 7 == 0 || DayRuleReader.OfMonth(spec)[0].DaysIn(2027, 1).Count == 1);
+    }
 
     /// <summary>
-    /// "Unix cron cannot run every 2 years." Shorter intervals depend on the rest of the phrase, so it is quoted with them.
+    /// "Unix cron cannot run every 2 years." Shorter intervals depend on the rest of the phrase, so that is named too. Without
+    /// quotes, because it can use other words than the phrase did.
     /// </summary>
     private static string Refuse(ScheduleSpec asked, CronDialect dialect)
     {
-        var interval = PhraseWriter.Interval(asked);
         var limits = asked.Unit <= IntervalUnit.Weeks ? PhraseWriter.Limits(asked with { Year = null }) : null;
-        var what = limits is null ? interval : $"\"{interval} {limits}\"";
+        var what = limits is null ? PhraseWriter.Interval(asked) : $"{PhraseWriter.Interval(asked)} {NameTimes(asked, limits)}";
 
-        return $"{dialect.Name} cannot run {what}{Reason(asked, dialect)}.";
+        return $"{dialect.Name} cannot run {PhraseText.Capitalize(WithoutEachMonth(what))}{Reason(asked, dialect)}.";
     }
+
+    /// <summary>
+    /// "between 9am and 5pm" instead of "between hours 9 and 17", unless it also runs later in the last hour
+    /// </summary>
+    private static string NameTimes(ScheduleSpec asked, string limits) =>
+        asked is { HourStart: { } start, HourEnd: { } end } && (asked.EndsOnTheHour || !RunsInsideTheHour(asked))
+            ? limits.Replace($"between hours {start} and {end}", $"between {PhraseText.Hour(start)} and {PhraseText.Hour(end)}", StringComparison.Ordinal)
+            : limits;
+
+    private static bool RunsInsideTheHour(ScheduleSpec spec) =>
+        spec.MinuteList is { Count: > 0 } || spec.MinuteStart.HasValue || (spec.Unit < IntervalUnit.Hours && IntervalAdvice.Days(spec) * 24 % 1 != 0);
+
+    /// <summary>
+    /// <see cref="PhraseWriter"/> ends a range of days with "of each month", which the phrase may not say
+    /// </summary>
+    public static string WithoutEachMonth(string text) => text.Replace(" of each month", "", StringComparison.Ordinal);
 
     private static string Reason(ScheduleSpec asked, CronDialect dialect)
     {
@@ -225,8 +319,11 @@ internal static class IntervalRelaxer
         {
             { Unit: IntervalUnit.Seconds } when dialect.Seconds == SecondsField.None => ", because it can only start a job on the full minute",
             { Unit: IntervalUnit.Years } => "", // the sentence says it all
-            _ when CompileRules.IsEven(simplest) => "", // the rest of the phrase is the problem
-            _ => $", because {IntervalAdvice.Reason(simplest.Unit)}"
+            { Unit: IntervalUnit.Weeks, Interval: 1 } => ", because it counts weeks by their weekday and none is named",
+            _ when SkipsChosenValues(simplest) && CompileRules.IsEven(simplest) =>
+                $", because it cannot leave out a named {(simplest.Unit == IntervalUnit.Hours ? "hour" : "minute")}",
+            _ when simplest.Unit == IntervalUnit.Days || !CompileRules.IsEven(simplest) => $", because {IntervalAdvice.Reason(simplest.Unit)}",
+            _ => ""
         };
     }
 

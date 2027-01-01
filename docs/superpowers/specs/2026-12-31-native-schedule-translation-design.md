@@ -127,13 +127,16 @@ the time zones, never on the date of the conversion beyond today's zone differen
 | Interval larger than the field (`every 90 minutes`) | the nearest interval in the next larger unit: every 2 hours |
 | Interval that is a whole larger unit (`every 7 days`, `every 14 days`) | that unit: weekly on Sunday, or like `every 2 weeks` |
 | Uneven interval with a weekday, month, window or time | the same, and the other parts stay: `every 90 minutes between 9am and 5pm` is every 2 hours in that window |
-| `every 2 weeks`, `every 3 weeks` with weekdays | weekdays 1 and 3, or 1 and 4, of the month; on Unix, days 1 and 15, or 1 and 22 |
+| `every 2 weeks`, `every 3 weeks` with weekdays | weekdays 1 and 3, or 1 and 4, of the month; on Unix, as many days as there are weekdays, from the 1st and 15th, or the 1st and 22nd: 1 and 15 for Monday, 1 to 5 and 15 to 19 for weekdays |
 | `every 2 weeks`, `every 3 weeks` without weekdays | days 1 and 15, or 1 and 22 |
 | `every 4 weeks` | monthly; longer gaps use the nearest number of months that divides 12 |
 | Several years | every year |
 | A year limit the target lacks | the same schedule every year |
 | Seconds on Unix | every minute, or the nearest whole number of minutes |
-| A day of the month together with a weekday (`every month on 15 on monday`) | the day of the month |
+| A day of the month, or a list of them, together with a weekday (`every month on 15 on monday`) | the day of the month |
+| A range of days together with a weekday (`every monday between the 1st and 7th`) | those weekdays among those days (`1-7 * 1`), with a warning that says how it was read; on Unix, dates of the range at about the same rate |
+| Uneven days with weekdays (`every 2 days on weekdays`) | the interval first, then the weekdays stay: `*/2 * 1-5`. Every 30 days on Monday is the first Monday of every month. On Unix, evenly spread dates at about the asked rate: n days on k weekdays is about every 7n/k days |
+| Weeks, or days longer than the range, with a range of days (`every 4 weeks between the 1st and 7th`) | once in the range in each month, or the nearest number of months. With a weekday, on that weekday where the target can |
 | `every year on monday`, `every month in january` | the first Monday of January, January 1 |
 | `every year on last day` and other "last" days without a month | December |
 | `every 3 months on april 10` | every April 10 |
@@ -175,7 +178,8 @@ result is usable, but the caller should know something. There are four kinds:
 - Some months or years are skipped, because the date or weekday does not occur in them (the 31st,
   February 29, the 5th Monday). Given in both modes.
 - Relaxed changed the schedule. The message says what was asked, what will run and why: `Unix cron
-  cannot run every 2 years. This runs every year on April 10.` There is one for each change.
+  cannot run every 2 years. This runs every year on April 10.` There is one for each change, and every part of the phrase that is
+  lost or changed is named.
 
 README examples show how to read warnings.
 

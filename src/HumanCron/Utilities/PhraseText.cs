@@ -17,6 +17,16 @@ internal static class PhraseText
         CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month).ToLowerInvariant();
 
     /// <summary>
+    /// A phrase as part of a sentence: "every 2 weeks on Monday in January"
+    /// </summary>
+    public static string Capitalize(string phrase) => string.Join(' ', phrase.Split(' ').Select(word =>
+        string.Join(',', word.Split(',').Select(part => string.Join('-', part.Split('-').Select(name =>
+            CalendarNames.Contains(name) ? char.ToUpperInvariant(name[0]) + name[1..] : name))))));
+
+    private static readonly HashSet<string> CalendarNames =
+        [.. Enumerable.Range(1, 12).Select(Month), .. Enum.GetNames<DayOfWeek>().Select(name => name.ToLowerInvariant())];
+
+    /// <summary>
     /// "January", for sentences
     /// </summary>
     public static string MonthName(int month) => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month);

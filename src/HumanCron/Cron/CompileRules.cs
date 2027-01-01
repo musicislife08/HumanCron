@@ -182,14 +182,20 @@ internal static class CompileRules
         }
 
         // Cron fills in January, but the last day of the year is in December.
-        return IsYearly(spec) && spec.Month is MonthSpecifier.None &&
-               DayRuleReader.OfMonth(spec) is [LastDay or LastWeekday or LastDayOfWeek]
+        return NeedsMonth(spec)
             ? new CompileRefusal(
                 $"\"{interval}\" and \"{PhraseWriter.Day(spec)}\" do not say which month to run in.",
                 "Use for example",
                 [spec with { Month = new MonthSpecifier.Single(12) }, spec with { Month = new MonthSpecifier.Single(1) }])
             : null;
     }
+
+    /// <summary>
+    /// "every year on last day" does not say which month
+    /// </summary>
+    public static bool NeedsMonth(ScheduleSpec spec) =>
+        IsYearly(spec) && spec.Month is MonthSpecifier.None &&
+        DayRuleReader.OfMonth(spec) is [LastDay or LastWeekday or LastDayOfWeek];
 
     /// <summary>
     /// 12 months are a year
@@ -215,8 +221,7 @@ internal static class CompileRules
             return CompileRefusal.WithoutSuggestion($"\"{text}\" cannot be combined with other hours, minutes or seconds.");
         }
 
-        var runsEveryHour = spec is { Unit: IntervalUnit.Seconds or IntervalUnit.Minutes } or { Unit: IntervalUnit.Hours, Interval: 1 };
-        return runsEveryHour && hasMinutes
+        return LeavesHourOpen(spec)
             ? new CompileRefusal(
                 $"\"{PhraseWriter.Interval(spec)}\" and \"{text}\" do not say whether to run only in that hour.",
                 "To run only then, use", [spec with { TimeOfDay = null, HourList = [time.Hour] }])
@@ -224,12 +229,22 @@ internal static class CompileRules
     }
 
     /// <summary>
+    /// "every hour at 9am at minutes 0,30" does not say whether to run only in that hour
+    /// </summary>
+    public static bool LeavesHourOpen(ScheduleSpec spec) =>
+        spec.TimeOfDay is not null && Count(spec.MinuteList, spec.MinuteStart) > 0 &&
+        spec is { Unit: IntervalUnit.Seconds or IntervalUnit.Minutes } or { Unit: IntervalUnit.Hours, Interval: 1 };
+
+    /// <summary>
     /// "every 3 months on april 10": the interval and the month each choose the months
     /// </summary>
+    public static bool ChoosesMonthsTwice(ScheduleSpec spec) =>
+        spec is { Unit: IntervalUnit.Months, Interval: > 1 } && !IsYearly(spec) && PhraseWriter.Months(spec) is not null;
+
     private static CompileRefusal? FindMonthsChosenTwice(ScheduleSpec spec) =>
-        spec is { Unit: IntervalUnit.Months, Interval: > 1 } && !IsYearly(spec) && PhraseWriter.Months(spec) is { } months
+        ChoosesMonthsTwice(spec)
             ? new CompileRefusal(
-                $"\"{PhraseWriter.Interval(spec)}\" and \"{months}\" both say which months to run in.",
+                $"\"{PhraseWriter.Interval(spec)}\" and \"{PhraseWriter.Months(spec)}\" both say which months to run in.",
                 "To run in those months only, use", [spec with { Interval = 1 }])
             : null;
 
@@ -277,27 +292,33 @@ internal static class CompileRules
     /// </summary>
     private static CompileRefusal? FindRunAfterClosingHour(ScheduleSpec spec, CronSchedule schedule, SuggestionTarget target)
     {
-        if (spec is not { EndsOnTheHour: true, HourStart: { } start, HourEnd: { } end } || !schedule.Hours.Values(0, 23).Contains(end))
-        {
-            return null;
-        }
-
-        var late = schedule.Minutes.Values(0, 59)
-            .SelectMany(minute => schedule.Seconds.Values(0, 59).Select(second => new TimeOnly(end, minute, second)))
-            .Where(time => time > new TimeOnly(end, 0))
-            .Cast<TimeOnly?>()
-            .FirstOrDefault();
-
-        return late is { } time
+        return FirstRunAfterClosingHour(spec, schedule) is { } time
             ? new CompileRefusal(
                 $"{target.Name} would also run at {PhraseText.Time(time)}, because it can only stop at the end of an hour.",
                 "To leave out the last hour, use",
-                start == end ? [] : [spec with { HourEnd = (end + 23) % 24, EndsOnTheHour = false }])
+                spec.HourStart == spec.HourEnd ? [] : [WithoutLastHour(spec)])
             {
                 Note = $"This leaves out the last hour, because it would also run at {PhraseText.Time(time)}."
             }
             : null;
     }
+
+    /// <summary>
+    /// The first time in the last hour of a window at which cron would still run, or null when it stops in time
+    /// </summary>
+    public static TimeOnly? FirstRunAfterClosingHour(ScheduleSpec spec, CronSchedule schedule) =>
+        spec is { EndsOnTheHour: true, HourEnd: { } end } && schedule.Hours.Values(0, 23).Contains(end)
+            ? schedule.Minutes.Values(0, 59)
+                .SelectMany(minute => schedule.Seconds.Values(0, 59).Select(second => new TimeOnly(end, minute, second)))
+                .Where(time => time > new TimeOnly(end, 0))
+                .Cast<TimeOnly?>()
+                .FirstOrDefault()
+            : null;
+
+    /// <summary>
+    /// The window one hour shorter, for a range of more than one hour
+    /// </summary>
+    public static ScheduleSpec WithoutLastHour(ScheduleSpec spec) => spec with { HourEnd = (spec.HourEnd + 23) % 24, EndsOnTheHour = false };
 
     /// <summary>
     /// The schedule without plain weekdays such as "on monday" or "on weekdays"

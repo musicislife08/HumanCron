@@ -1,7 +1,4 @@
-using HumanCron.Models.Internal;
 using HumanCron.Utilities;
-using System;
-using System.Linq;
 
 namespace HumanCron.Cron.Relaxed;
 
@@ -13,18 +10,17 @@ internal static class WindowRelaxer
     public static RelaxedWindow Relax(Draft draft, CronDialect dialect)
     {
         var schedule = draft.Build();
-        if (draft.Spec is not { EndsOnTheHour: true, HourStart: { } start, HourEnd: { } end } spec ||
-            !schedule.Hours.Values(0, 23).Contains(end) ||
-            (schedule.Minutes.Values(0, 59)[^1] == 0 && schedule.Seconds.Values(0, 59)[^1] == 0))
+        var spec = draft.Spec;
+        if (CompileRules.FirstRunAfterClosingHour(spec, schedule) is not { } late)
         {
             return new RelaxedWindow(schedule, null);
         }
 
-        var closing = PhraseText.Time(new TimeOnly(end, 0));
+        var closing = PhraseText.Hour(late.Hour);
         var problem = $"{dialect.Name} cannot stop at {closing}, because it can only stop at the end of an hour.";
-        if (start != end)
+        if (spec.HourStart != spec.HourEnd)
         {
-            return new RelaxedWindow((draft with { Spec = spec with { HourEnd = (end + 23) % 24 } }).Build(), problem);
+            return new RelaxedWindow((draft with { Spec = CompileRules.WithoutLastHour(spec) }).Build(), problem);
         }
 
         // "between 9am and 9am" is one moment. When nothing runs then, the whole hour is the closest.

@@ -34,7 +34,25 @@ public class RelaxedSweepTests
             : null;
 
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
-    public void EveryCombination_Runs(string interval) => Check(PhraseCombinations.StartingWith(interval));
+    public void EveryCombination_Runs(string interval)
+    {
+        Check(PhraseCombinations.StartingWith(interval));
+
+        List<string> faults = [];
+        foreach (var first in PhraseCombinations.Clauses)
+        {
+            foreach (var second in PhraseCombinations.Clauses)
+            {
+                var phrase = string.Join(' ', new[] { interval, first, second }.Where(part => part != ""));
+                if (Parse(phrase) is not null)
+                {
+                    faults.AddRange(Dialects.SelectMany(dialect => CompareWithTheWords(phrase, AskedPhrase.Read(interval, first, second), dialect)));
+                }
+            }
+        }
+
+        Assert.That(faults, Is.Empty, $"{faults.Count} faults");
+    }
 
     [Test]
     public void EveryRow_Runs() => Check(RowPhrases);
@@ -60,7 +78,7 @@ public class RelaxedSweepTests
                 var context = $"'{phrase}' for {dialect.Name}: {cron}\n{string.Join('\n', relaxed.Warnings)}";
 
                 CheckWarnings(spec, relaxed, dialect, context);
-                CheckRate(spec, relaxed.Schedule, dialect, context);
+                Assert.That(Years(relaxed.Schedule), Is.EqualTo(CronSchedule.SampleYears), $"runs every year: {context}");
                 if (relaxed.Warnings is [var warning, ..])
                 {
                     var key = (warning.Message[warning.Message.IndexOf(" This runs ", StringComparison.Ordinal)..], spec.TimeOfDay is not null);
@@ -104,45 +122,133 @@ public class RelaxedSweepTests
         }
     }
 
-    private static void CheckRate(ScheduleSpec spec, CronSchedule schedule, CronDialect dialect, string context)
-    {
-        Assert.That(Years(schedule), Is.EqualTo(CronSchedule.SampleYears), $"runs every year: {context}");
-
-        var asked = RelaxedRate.Asked(spec, dialect);
-        if (asked == 0)
-        {
-            return; // a date or a moment that never occurs
-        }
-
-        var ratio = RunRate.Of(schedule) / asked;
-        Assert.That(ratio, Is.GreaterThanOrEqualTo(0.5), context);
-        if (!CannotRunLessOften(spec, schedule))
-        {
-            Assert.That(ratio, Is.LessThanOrEqualTo(2), context);
-        }
-    }
-
     /// <summary>
     /// In how many of the sampled years it runs
     /// </summary>
     private static int Years(CronSchedule schedule) => schedule.SampleDates().Select(date => date.Year).Distinct().Count();
 
     /// <summary>
-    /// The parts of the phrase that stay, or the yearly minimum, already need this many runs
+    /// How much more or less often it may run, and how much longer the longest gap may be. Cron's own step may run 1.5 times
+    /// as often, and some of these steps are limited further by a weekday.
     /// </summary>
-    private static bool CannotRunLessOften(ScheduleSpec spec, CronSchedule schedule)
-    {
-        var months = spec.Month is MonthSpecifier.None ? 1 : schedule.Months.Values(1, 12).Count;
-        var weekdays = DayRuleReader.OfWeek(spec) is [var named] ? named.Days.Count : 1;
-        var daysPerYear = (double)schedule.SampleDates().Count() / CronSchedule.SampleYears;
+    private const double LargestRateRatio = 1.6;
+    private const double LargestGapRatio = 2;
 
-        return daysPerYear <= months * weekdays ||
-               // once in each minute or hour that the phrase names, and once in a window
-               (spec.Unit == IntervalUnit.Seconds && spec.MinuteList is not null) ||
-               (spec.Unit <= IntervalUnit.Minutes && spec.HourList is not null) ||
-               (spec.HourStart is not null && schedule.Hours.Values(0, 23).Count == 1) ||
-               // the design gives the 5th Monday the 28th of every month on Unix, and some years lack one in the chosen months
-               (spec.NthOccurrence == 5 && schedule.Day is not NthWeekday { Nth: 5 });
+    /// <summary>
+    /// Compares the real runs with the words of the phrase: how often, the longest gap, and every clause
+    /// </summary>
+    private static IEnumerable<string> CompareWithTheWords(string phrase, AskedPhrase asked, CronDialect dialect)
+    {
+        var messages = string.Join(' ', Relaxing.Messages(phrase, dialect));
+        var cron = Relaxing.Cron(phrase, dialect);
+        var runs = RealRuns.Of(cron, dialect);
+        var context = $"'{phrase}' for {dialect.Name}: {cron} | {messages}";
+        foreach (var clause in asked.Clauses.Where(clause => !Holds(clause, asked, runs) && !IsNamed(clause, messages)))
+        {
+            yield return $"nothing says that \"{clause.Text}\" is lost: {context}";
+        }
+
+        foreach (var clause in asked.Clauses.Where(clause =>
+                     clause.PromisedWeekdays is { } promised && !runs.Dates.All(date => promised.Contains(date.DayOfWeek)) &&
+                     !messages.Contains(clause.PromiseName, StringComparison.Ordinal)))
+        {
+            yield return $"nothing says that the weekday of \"{clause.Text}\" is lost: {context}";
+        }
+
+        if (!KeepsInterval(asked, runs) && !messages.Contains(asked.Interval, StringComparison.Ordinal))
+        {
+            yield return $"nothing says that \"{asked.Interval}\" changed: {context}";
+        }
+
+        var exceptions = RelaxedException.All.Where(exception => exception.Applies(asked, dialect)).ToList();
+        foreach (var fault in CompareRate(asked, runs, exceptions))
+        {
+            yield return $"{fault}: {context}";
+        }
+    }
+
+    private static IEnumerable<string> CompareRate(AskedPhrase asked, RealRuns runs, IReadOnlyList<RelaxedException> exceptions)
+    {
+        if (exceptions.Any(exception => exception.DatesPerYear is null))
+        {
+            yield break;
+        }
+
+        var dates = asked.Dates();
+        var datesPerYear = exceptions is [{ DatesPerYear: { } expected }, ..] ? expected(asked) : (double)dates.Count / CronSchedule.SampleYears;
+        var rateOfDates = (double)runs.Dates.Count / CronSchedule.SampleYears / datesPerYear;
+        var rateOfTimes = runs.Times.Count / asked.RunsPerDate();
+        if (rateOfDates is > LargestRateRatio or < 1 / LargestRateRatio || rateOfTimes is > LargestRateRatio or < 1 / LargestRateRatio)
+        {
+            yield return $"runs on {rateOfDates:0.##} times as many dates, {rateOfTimes:0.##} times as often on each";
+        }
+
+        // Named months leave a gap of their own
+        var longestGap = exceptions.Count == 0 ? LongestGap(dates) : asked.Months is null ? Math.Max(asked.Days, 31) : 366;
+        if (!exceptions.Any(exception => exception.LeavesGap) && LongestGap(runs.Dates) > longestGap * LargestGapRatio)
+        {
+            yield return $"longest gap {LongestGap(runs.Dates)} days instead of {longestGap:0}";
+        }
+    }
+
+    private static int LongestGap(IReadOnlyList<DateOnly> dates) =>
+        dates.Zip(dates.Skip(1), (first, second) => second.DayNumber - first.DayNumber).DefaultIfEmpty(0).Max();
+
+    private static bool Holds(AskedClause clause, AskedPhrase asked, RealRuns runs) =>
+        (clause.Year is null) &&
+        runs.Dates.All(date =>
+            (clause.Date?.Invoke(date) ?? true) &&
+            (clause.Weekdays?.Contains(date.DayOfWeek) ?? true) &&
+            (clause.Months?.Contains(date.Month) ?? true)) &&
+        runs.Times.All(time => (clause.Hours?.Contains(time.Hour) ?? true) && (clause.Minutes?.Contains(time.Minute) ?? true)) &&
+        // Something that would also run at 5pm exactly says why it does not
+        (clause.End is not { } end || (!runs.Times.Any(time => time.Hour == end.Hour && time > end) &&
+                                       (runs.Times.Contains(end) || asked.Days * 24 >= 1 || asked.Minutes?.Contains(0) == false))) &&
+        // "at 9am at minutes 0,30" is in the hour of 9am
+        (clause.Time is not { } start || runs.Times.Contains(start) || (asked.Minutes is not null && runs.Times.Any(time => time.Hour == start.Hour)));
+
+    private static bool IsNamed(AskedClause clause, string messages) =>
+        clause.Names.Any(name => messages.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Whether it runs in every chosen minute, hour, day, week, month or year, or evenly every few of them
+    /// </summary>
+    private static bool KeepsInterval(AskedPhrase asked, RealRuns runs)
+    {
+        // 7 days or 168 hours on Monday are every Monday, which needs no change
+        if (Math.Abs(asked.Days - 7) < 0.001 && asked.Weekdays is not null)
+        {
+            return true;
+        }
+
+        var size = asked.Unit switch { "second" or "minute" => 60, "hour" => 24, "month" => 12, _ => 1 };
+        return asked.Count == 1 || size % asked.Count == 0 || asked.Count % size == 0 && size > 1 && asked.Days < 1.01 ||
+               (asked.Unit is "minute" or "hour" && asked.Clauses.Any(clause => clause.Text.StartsWith("between", StringComparison.Ordinal) &&
+                                                                              (asked.Unit == "hour" ? clause.Hours : clause.Minutes) is not null)) ||
+               (asked.HasRange && runs.Dates.SequenceEqual(asked.Dates()));
+    }
+
+    /// <summary>
+    /// An exception that nothing needs could hide a fault. Each one covers a phrase that fails without it.
+    /// </summary>
+    [Test]
+    public void EveryException_IsNeeded()
+    {
+        var phrases = (from interval in PhraseCombinations.Intervals
+            from first in PhraseCombinations.Clauses
+            from second in PhraseCombinations.Clauses
+            let phrase = string.Join(' ', new[] { interval, first, second }.Where(part => part != ""))
+            where Parse(phrase) is not null
+            from dialect in Dialects
+            select (Text: phrase, Asked: AskedPhrase.Read(interval, first, second), Dialect: dialect)).ToList();
+        foreach (var exception in RelaxedException.All)
+        {
+            var isNeeded = phrases.Any(phrase =>
+                exception.Applies(phrase.Asked, phrase.Dialect) &&
+                RelaxedException.All.Count(other => other.Applies(phrase.Asked, phrase.Dialect)) == 1 &&
+                CompareRate(phrase.Asked, RealRuns.Of(Relaxing.Cron(phrase.Text, phrase.Dialect), phrase.Dialect), []).Any());
+            Assert.That(isNeeded, Is.True, exception.Reason);
+        }
     }
 
     private static void CheckEngine(CronSchedule schedule, CronDialect dialect, string cron, string context)

@@ -134,18 +134,81 @@ public class ScheduleRelaxerTests
     }
 
     /// <summary>
-    /// The days of the range stay and the weekday goes, about as often as the weekday occurs there
+    /// A weekday with a range of days is those weekdays among those days. Unix cannot combine them and runs about as often.
     /// </summary>
-    [TestCase("every weekday between the 1st and 15th", "0 0 1-15 * *")]
-    [TestCase("every monday between the 1st and 7th", "0 0 1 * *")]
-    [TestCase("every 7 days on monday between the 1st and 7th", "0 0 1 * *")]
-    [TestCase("every 2 weeks between the 1st and 7th", "0 0 1 */2 *")]
-    [TestCase("every 2 weeks between the 1st and 31st", "0 0 1-15/14 * *")]
-    public void RangeOfDays_Stays(string phrase, string cron)
+    [TestCase("every monday between the 1st and 7th", "0 0 1 * *", "0 0 1-7 * 1")]
+    [TestCase("every month on monday between the 1st and 7th", "0 0 1 * *", "0 0 1-7 * 1")]
+    [TestCase("every 7 days on monday between the 1st and 7th", "0 0 1 * *", "0 0 1-7 * 1")]
+    [TestCase("every weekday between the 1st and 15th", "0 0 1-5,8-12,15 * *", "0 0 1-15 * 1-5")]
+    [TestCase("every hour on monday between the 10th and 12th", "0 * 10 1,3,5,7,9,11 *", "0 * 10-12 * 1")]
+    [TestCase("every 2 days on monday between the 1st and 7th", "0 0 1 1,3,5,7,9,11 *", "0 0 1-7/2 * 1")]
+    [TestCase("every 3 days on weekdays between the 1st and 31st", "0 0 */4 * *", "0 0 1-31/3 * 1-5")]
+    public void WeekdayWithARangeOfDays_IsBoth(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
+
+    /// <summary>
+    /// The interval is relaxed first, and then runs inside the range at least once in each of its months
+    /// </summary>
+    [TestCase("every week between the 1st and 15th", "0 0 1,8 * *", "0 0 1,8 * *")]
+    [TestCase("every 2 weeks between the 1st and 7th", "0 0 1 * *", "0 0 1 * *")]
+    [TestCase("every 2 weeks between the 1st and 31st", "0 0 1,15 * *", "0 0 1,15 * *")]
+    [TestCase("every 4 weeks between the 1st and 7th", "0 0 1 * *", "0 0 1 * *")]
+    [TestCase("every 4 weeks between the 10th and 12th", "0 0 10 * *", "0 0 10 * *")]
+    [TestCase("every 8 weeks between the 10th and 20th", "0 0 10 */2 *", "0 0 10 */2 *")]
+    [TestCase("every 4 weeks on monday between the 1st and 7th", "0 0 1 * *", "0 0 1-7 * 1")]
+    [TestCase("every 4 weeks on monday between the 25th and 5th", "0 0 25 * *", "0 0 1-3,25-28 * 1")]
+    [TestCase("every 2 weeks on monday between the 1st and 31st", "0 0 1,15 * *", "0 0 1-7,15-21 * 1")]
+    public void WeeksWithARangeOfDays_RunInsideIt(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
+
+    [TestCase("4 weeks", "28 days", "")]
+    [TestCase("4 weeks", "28 days", " between the 1st and 7th")]
+    [TestCase("4 weeks", "28 days", " on monday between the 1st and 7th")]
+    [TestCase("2 weeks", "14 days", " between the 1st and 7th")]
+    [TestCase("2 weeks", "14 days", " on monday,friday")]
+    [TestCase("2 weeks", "336 hours", " on monday")]
+    [TestCase("week", "7 days", " between the 1st and 7th")]
+    [TestCase("week", "168 hours", " on monday between the 1st and 15th")]
+    public void EqualIntervals_RunTheSame(string weeks, string other, string rest)
     {
-        Assert.That(Relaxing.Cron(phrase, CronDialect.Unix), Is.EqualTo(cron));
-        Assert.That(Relaxing.Cron(phrase, CronDialect.Hangfire), Is.EqualTo(cron));
+        foreach (var dialect in new[] { CronDialect.Unix, CronDialect.NCrontab, CronDialect.Hangfire })
+        {
+            Assert.That(Relaxing.Cron($"every {other}{rest}", dialect), Is.EqualTo(Relaxing.Cron($"every {weeks}{rest}", dialect)), dialect.Name);
+        }
     }
+
+    /// <summary>
+    /// The interval is relaxed first, and the weekday stays where the target can combine it with dates
+    /// </summary>
+    [TestCase("every 2 days on weekdays", "0 0 */3 * *", "0 0 */2 * 1-5")]
+    [TestCase("every 3 days on weekdays", "0 0 */4 * *", "0 0 */3 * 1-5")]
+    [TestCase("every 4 days on weekdays", "0 0 */6 * *", "0 0 */4 * 1-5")]
+    [TestCase("every 36 hours on weekdays", "0 0 */2 * *", "0 0 */2 * 1-5")]
+    [TestCase("every 2 days on monday,wednesday,friday", "0 0 */5 * *", "0 0 */2 * 1,3,5")]
+    [TestCase("every 2 days on monday", "0 0 1,15 * *", "0 0 */2 * 1")]
+    [TestCase("every 30 days on monday", "0 0 1 * *", "0 0 * * 1#1")]
+    [TestCase("every 45 days on monday", "0 0 1 */2 *", "0 0 * */2 1#1")]
+    public void UnevenDaysWithWeekdays_KeepTheWeekdays(string phrase, string unix, string hangfire) => AssertCron(phrase, unix, hangfire);
+
+    private static void AssertCron(string phrase, string unix, string hangfire)
+    {
+        Assert.That(Relaxing.Cron(phrase, CronDialect.Unix), Is.EqualTo(unix));
+        Assert.That(Relaxing.Cron(phrase, CronDialect.Hangfire), Is.EqualTo(hangfire));
+        if (!hangfire.Contains('#'))
+        {
+            Assert.That(Relaxing.Cron(phrase, CronDialect.NCrontab), Is.EqualTo($"0 {hangfire}"));
+        }
+    }
+
+    /// <summary>
+    /// Everything that is lost is named, also when several things are
+    /// </summary>
+    [TestCase("every month on weekday nearest the 31st", "Unix", "31st", "weekday nearest")]
+    [TestCase("every month on weekday nearest the 31st", "NCrontab", "31st", "weekday nearest")]
+    [TestCase("every year on 5th monday in january", "Unix", "years without", "cannot run on the 5th Monday")]
+    [TestCase("every 4 weeks on monday between the 1st and 7th", "Unix", "every 4 weeks", "on monday")]
+    [TestCase("every 3 days on weekdays between the 1st and 31st", "Unix", "every 3 days", "on weekdays")]
+    [TestCase("every 2 weeks on monday", "Unix", "every 2 weeks", "cannot combine \"on monday\" with dates")]
+    public void EveryLoss_IsNamed(string phrase, string target, string first, string second) =>
+        Assert.That(string.Join(' ', Relaxing.Messages(phrase, Dialect(target))), Does.Contain(first).And.Contain(second));
 
     /// <summary>
     /// The result is exact, so there is nothing to warn about, although strict mode asks for other words
@@ -199,23 +262,53 @@ public class ScheduleRelaxerTests
     }
 
     /// <summary>
+    /// Only words of the phrase are quoted, not a phrase that an earlier step made of it
+    /// </summary>
+    [Test]
+    public void ChangedPhrase_IsNotQuoted()
+    {
+        const string runs = "This runs every year on the 1st of January and June.";
+        Assert.That(Relaxing.Messages("every 5 months in january,june", CronDialect.Unix), Is.EqualTo(new[]
+        {
+            $"\"every 5 months\" and \"in january,june\" both say which months to run in, so Unix cron uses only \"in january,june\". {runs}",
+            $"\"every 5 months in january,june\" does not say which day, so Unix cron uses the 1st. {runs}"
+        }));
+    }
+
+    [Test]
+    public void EachMonth_IsNotAddedToTheUsersWords() =>
+        Assert.That(string.Join(' ', Relaxing.Messages("every 3 days on weekdays between the 1st and 31st", CronDialect.Unix)), Does.Not.Contain("31st of each month"));
+
+    /// <summary>
     /// The texts that a user sees, with one of each kind of change and of each form of schedule
     /// </summary>
     [TestCase("every 2 days at 9am", "Unix", "Unix cron cannot run every 2 days, because it starts counting again each month. This runs every 2 days at 9am, starting again on the 1st of each month.")]
     [TestCase("every 7 days", "Unix", "Unix cron can run every 7 days only on a fixed weekday, and none is named. This runs every Sunday.")]
-    [TestCase("every 30 seconds on monday", "Unix", "Unix cron cannot run \"every 30 seconds on monday\", because it can only start a job on the full minute. This runs every minute, every Monday.")]
+    [TestCase("every 30 seconds on monday", "Unix", "Unix cron cannot run every 30 seconds on Monday, because it can only start a job on the full minute. This runs every minute, every Monday.")]
     [TestCase("every 45 minutes", "Hangfire", "Hangfire cannot run every 45 minutes, because it starts counting again each hour. This runs at minutes 0 and 45 of every hour.")]
-    [TestCase("every 90 minutes at hours 9,17", "NCrontab", "NCrontab cannot run \"every 90 minutes at hours 9,17\", because it starts counting again each hour. This runs every day at 9am and 5pm.")]
-    [TestCase("every 2 weeks on monday at 9am", "NCrontab", "NCrontab cannot run \"every 2 weeks on monday\", because it cannot skip weeks. This runs on the 1st and 3rd Monday of every month at 9am.")]
+    [TestCase("every 90 minutes at hours 9,17", "NCrontab", "NCrontab cannot run every 90 minutes at hours 9,17, because it starts counting again each hour. This runs every day at 9am and 5pm.")]
+    [TestCase("every 2 weeks on monday at 9am", "NCrontab", "NCrontab cannot run every 2 weeks on Monday, because it cannot skip weeks. This runs on the 1st and 3rd Monday of every month at 9am.")]
     [TestCase("every 30 minutes between 9am and 5pm", "Unix", "Unix cron cannot stop at 5pm, because it can only stop at the end of an hour. This runs every 30 minutes from 9am to 4:30pm.")]
-    [TestCase("every month on 15 on monday", "Hangfire", "\"on the 15th\" and \"on monday\" both say which day to run, so only \"on the 15th\" is used for Hangfire. This runs on the 15th of every month.")]
-    [TestCase("every month on monday", "Hangfire", "\"every month on monday\" does not say which one, so the first is used for Hangfire. This runs on the 1st Monday of every month.")]
+    [TestCase("every 90 minutes between 9am and 5pm", "Unix", "Unix cron cannot run every 90 minutes between 9am and 5pm, because it starts counting again each hour. This runs every day at 9am, 11am, 1pm, 3pm and 5pm.")]
+    [TestCase("every 45 minutes between hours 9 and 17", "Unix", "Unix cron cannot run every 45 minutes between hours 9 and 17, because it starts counting again each hour. This runs at minutes 0 and 45 of every hour from 9am to 5:45pm.")]
+    [TestCase("every 120 minutes at hours 9,17", "Unix", "Unix cron cannot run every 120 minutes at hours 9,17, because it cannot leave out a named hour. This runs every day at 9am and 5pm.")]
+    [TestCase("every week between the 1st and 15th", "Unix", "Unix cron cannot run every week between the 1st and 15th, because it counts weeks by their weekday and none is named. This runs on the 1st and 8th of every month.")]
+    [TestCase("every 2 weeks on monday", "Unix", "Unix cron cannot run every 2 weeks on Monday, because it cannot skip weeks. It also cannot combine \"on monday\" with dates, so it uses dates only. This runs on the 1st and 15th of every month.")]
+    [TestCase("every 10 days on monday in january", "Unix", "Unix cron cannot run every 10 days on Monday in January, because it starts counting again each month. It also cannot combine \"on monday\" with dates, so it uses dates only. This runs every year on January 1.")]
+    [TestCase("every 2 days on weekdays at 9am", "Hangfire", "Hangfire cannot run every 2 days on weekdays, because it starts counting again each month. This runs every 2 days at 9am, starting again on the 1st of each month, and only on Monday to Friday.")]
+    [TestCase("every monday between the 1st and 7th", "Hangfire", "\"on monday\" and \"between the 1st and 7th\" both say which day to run, so Hangfire runs on the days that are both. This runs every Monday that falls on the 1st to 7th of every month.")]
+    [TestCase("every monday between the 1st and 7th", "Unix", "\"on monday\" and \"between the 1st and 7th\" both say which day to run. Unix cron cannot combine them, so it runs about as often on dates of that range. This runs on the 1st of every month.")]
+    [TestCase("every month on weekday nearest the 31st", "Unix", "Unix cron would skip the months without a 31st. It also cannot run on the weekday nearest the 31st. This runs on the 28th of every month.")]
+    [TestCase("every year on 5th monday in january", "Unix", "Unix cron would skip the years without a 5th Monday in January. It also cannot run on the 5th Monday of the month. This runs every year on January 28.")]
+    [TestCase("every 3 months on 5th monday", "Hangfire", "Hangfire would skip the months without a 5th Monday, which can be all of January, April, July and October in some years. This runs every year on the last Monday of January, April, July and October.")]
+    [TestCase("every month on 15 on monday", "Hangfire", "\"on the 15th\" and \"on monday\" both say which day to run, so Hangfire uses only \"on the 15th\". This runs on the 15th of every month.")]
+    [TestCase("every month on monday", "Hangfire", "\"every month on monday\" does not say which one, so Hangfire uses the first. This runs on the 1st Monday of every month.")]
     [TestCase("every month on monday", "Unix", "\"every month on monday\" does not say which one, and Unix cron cannot pick one. This runs on the 1st of every month.")]
-    [TestCase("every month on weekdays", "Hangfire", "\"every month on weekdays\" does not say which one, so the first is used for Hangfire. This runs on the first day from Monday to Friday of every month.")]
-    [TestCase("every month in january", "Unix", "\"every month in january\" does not say which day, so the 1st is used for Unix cron. This runs every year on January 1.")]
-    [TestCase("every 3 months on april 10", "Unix", "\"every 3 months\" and \"in april\" both say which months to run in, so only \"in april\" is used for Unix cron. This runs every year on April 10.")]
-    [TestCase("every year on last day", "Hangfire", "\"every year on last day\" does not say which month, so December is used for Hangfire. This runs every year on the last day of December.")]
-    [TestCase("every hour at 9am at minutes 0,30", "Unix", "\"every hour\" and \"at 9am\" do not say whether to run only in that hour, so \"at 9am\" is not used for Unix cron. This runs every 30 minutes.")]
+    [TestCase("every month on weekdays", "Hangfire", "\"every month on weekdays\" does not say which one, so Hangfire uses the first. This runs on the first day from Monday to Friday of every month.")]
+    [TestCase("every month in january", "Unix", "\"every month in january\" does not say which day, so Unix cron uses the 1st. This runs every year on January 1.")]
+    [TestCase("every 3 months on april 10", "Unix", "\"every 3 months\" and \"in april\" both say which months to run in, so Unix cron uses only \"in april\". This runs every year on April 10.")]
+    [TestCase("every year on last day", "Hangfire", "\"every year on last day\" does not say which month, so Hangfire uses December. This runs every year on the last day of December.")]
+    [TestCase("every hour at 9am at minutes 0,30", "Unix", "\"every hour\" and \"at 9am\" do not say whether to run only in that hour, so Unix cron runs in every hour. This runs every 30 minutes.")]
     [TestCase("every month on last day", "Unix", "Unix cron cannot run on the last day of the month. This runs on the 28th of every month.")]
     [TestCase("every month on 31", "Unix", "Unix cron would skip the months without a 31st. This runs on the 28th of every month.")]
     [TestCase("every year on february 29", "Hangfire", "Hangfire would skip the years without a 29th in February. This runs every year on the last day of February.")]

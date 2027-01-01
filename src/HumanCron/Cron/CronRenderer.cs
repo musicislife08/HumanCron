@@ -64,7 +64,7 @@ internal static class CronRenderer
     /// </summary>
     public static string? UnsupportedDay(DayRule rule, CronDialect dialect) => rule switch
     {
-        WeekdaysInWeeks when !dialect.BothDayFieldsMatch => "a weekday in some weeks of the month",
+        WeekdaysInWeeks or WeekdaysOnDates when !dialect.BothDayFieldsMatch => "a weekday and a date at the same time",
         DaysAndLastDay when !dialect.LastDayInList => "the last day of the month together with other days",
         _ when dialect.HasSpecialDays => null,
         LastDay { DaysBefore: 0 } => "the last day of the month",
@@ -98,6 +98,7 @@ internal static class CronRenderer
         LastDay last => $"L-{last.DaysBefore}",
         DaysAndLastDay days => $"{CronFormatHelpers.CompactList(days.Days)},L",
         WeekdaysInWeeks weeks => CronFormatHelpers.CompactList(weeks.DaysOfMonth),
+        WeekdaysOnDates both => Field(both.Dates.Days, 1, 31),
         LastWeekday => "LW",
         NearestWeekday nearest => $"{nearest.Day}W",
         // The 2nd Monday is the Monday between the 8th and the 14th
@@ -110,6 +111,7 @@ internal static class CronRenderer
     {
         DaysOfWeek weekdays => WeekdayList(weekdays.Days, dialect),
         WeekdaysInWeeks weeks => WeekdayList(weeks.Days, dialect),
+        WeekdaysOnDates both => WeekdayList(both.Weekdays, dialect),
         NthWeekday nth => Weekday(nth.Day, dialect) + (dialect.HasSpecialDays ? $"#{nth.Nth}" : ""),
         LastDayOfWeek last => $"{Weekday(last.Day, dialect)}L",
         _ => Unused(dialect)

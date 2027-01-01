@@ -23,9 +23,15 @@ internal static class DayRelaxer
             return new RelaxedDay(fitting, null);
         }
 
-        return new RelaxedDay(fitting, occurring == schedule.Day
-            ? $"{dialect.Name} cannot run on {CronRenderer.UnsupportedDay(schedule.Day, dialect)}."
-            : DescribeMissing(schedule, dialect));
+        // Both can be lost: the 31st, and the promise of a weekday near it
+        var missing = occurring == schedule.Day ? null : DescribeMissing(schedule, dialect);
+        var unsupported = CronRenderer.UnsupportedDay(schedule.Day, dialect);
+        return new RelaxedDay(fitting, (missing, unsupported) switch
+        {
+            (null, _) => $"{dialect.Name} cannot run on {unsupported}.",
+            (_, null) => missing,
+            _ => $"{missing} It also cannot run on {unsupported}."
+        });
     }
 
     /// <summary>
@@ -60,6 +66,7 @@ internal static class DayRelaxer
         DaysOfMonth when MissesAYear(schedule) => new LastDay(0),
         LastDay when MissesAYear(schedule) => On(1),
         NthWeekday nth when MissesAYear(schedule) => new LastDayOfWeek(nth.Day),
+        WeekdaysOnDates both when MissesAYear(schedule) => ReplaceMissing(schedule with { Day = On(both.Dates.Days.Values(1, 31)[0]) }, dialect),
         var rule => rule
     };
 
@@ -88,7 +95,10 @@ internal static class DayRelaxer
     private static IEnumerable<int> Lengths(CronSchedule schedule, int anyYear) =>
         schedule.Months.Values(1, 12).Select(month => DateTime.DaysInMonth(schedule.Year ?? anyYear, month));
 
-    private static bool MissesAYear(CronSchedule schedule)
+    /// <summary>
+    /// Whether there is a year in which it never runs
+    /// </summary>
+    public static bool MissesAYear(CronSchedule schedule)
     {
         var dates = schedule.SampleDates().Select(date => date.Year).Distinct().Count();
         return schedule.Year is null ? dates < CronSchedule.SampleYears : dates == 0;
@@ -102,12 +112,16 @@ internal static class DayRelaxer
             LastDay last => $"{PhraseText.Ordinal(last.DaysBefore + 1)} to last day",
             NthWeekday nth => $"{PhraseText.Ordinal(nth.Nth)} {nth.Day}",
             NearestWeekday nearest => PhraseText.Ordinal(nearest.Day),
+            WeekdaysOnDates both => $"{PhraseText.JoinWithAnd(both.Weekdays.Select(day => $"{day}").ToList())} on those dates",
+            DaysOfMonth { Days: var days } when missing.Count == 0 => PhraseText.Ordinal(days.Values(1, 31)[0]),
             _ => PhraseText.JoinWithAnd(missing.Select(PhraseText.Ordinal).ToList())
         };
         var onlyMissing = missing.Count > 0 ? schedule with { Day = new DaysOfMonth(new ValueList(missing)) } : schedule;
         var months = PhraseText.JoinWithAnd(schedule.Months.Values(1, 12).Select(PhraseText.MonthName).ToList());
 
         return !onlyMissing.SampleDates().Any() ? $"There is no {name} in {months}, so {dialect.Name} would never run then."
+            : MissesAYear(onlyMissing) && schedule.Months.Values(1, 12).Count > 1
+                ? $"{dialect.Name} would skip the months without a {name}, which can be all of {months} in some years."
             : MissesAYear(onlyMissing) ? $"{dialect.Name} would skip the years without a {name} in {months}."
             : $"{dialect.Name} would skip the months without a {name}.";
     }

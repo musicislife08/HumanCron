@@ -9,7 +9,7 @@ namespace HumanCron.Cron.Days;
 /// </summary>
 /// <param name="Days">The days. A range such as "the 1st to 31st" is a <see cref="Step"/>.</param>
 /// <param name="IsWrappedRange">
-/// True when the days come from a range that continues in the next month, such as the 25th to the 5th. Such a
+/// True when the days are listed but come from a range, such as the 25th to the 5th, which continues in the next month. A
 /// range simply ends with the month, so nobody expects a run on the 31st in every month.
 /// </param>
 internal sealed record DaysOfMonth(CronField Days, bool IsWrappedRange = false) : DayRule

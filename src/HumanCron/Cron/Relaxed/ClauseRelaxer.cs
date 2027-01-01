@@ -1,6 +1,5 @@
 using HumanCron.Cron.Days;
 using HumanCron.Models.Internal;
-using System;
 
 namespace HumanCron.Cron.Relaxed;
 
@@ -9,39 +8,46 @@ namespace HumanCron.Cron.Relaxed;
 /// </summary>
 internal static class ClauseRelaxer
 {
-    public static Draft Relax(Draft draft, CronDialect dialect)
+    /// <param name="draft">The phrase with the changes so far</param>
+    /// <param name="asked">The phrase as it was written, for the messages</param>
+    /// <param name="dialect">Where it runs</param>
+    public static Draft Relax(Draft draft, ScheduleSpec asked, CronDialect dialect)
     {
-        draft = DropWeekday(draft, dialect);
+        draft = SettleWeekday(draft, dialect);
         draft = DropUnusedTime(draft, dialect);
         draft = DropMonthInterval(draft, dialect);
-        return PickDay(draft, dialect);
+        return PickDay(draft, asked, dialect);
     }
 
     /// <summary>
     /// The last day of a year is in December, while cron fills in January
     /// </summary>
     public static Draft FillInDecember(Draft draft, ScheduleSpec asked, CronDialect dialect) =>
-        draft is { Day: null, Spec: { Month: MonthSpecifier.None } spec } &&
-        spec is { Unit: IntervalUnit.Years } or { Unit: IntervalUnit.Months, Interval: 12 } &&
-        DayRuleReader.OfMonth(spec) is [LastDay or LastWeekday or LastDayOfWeek]
-            ? (draft with { Spec = spec with { Month = new MonthSpecifier.Single(12) } })
-            .Because($"\"{PhraseWriter.Interval(asked)} {PhraseWriter.Day(asked)}\" does not say which month, so December is used for {dialect.Name}.")
+        draft.Day is null && CompileRules.NeedsMonth(draft.Spec)
+            ? (draft with { Spec = draft.Spec with { Month = new MonthSpecifier.Single(12) } })
+            .Because($"\"{PhraseWriter.Interval(asked)} {PhraseWriter.Day(asked)}\" does not say which month, so {dialect.Name} uses December.")
             : draft;
 
     /// <summary>
-    /// The day of the month stays. Inside a range of days, the schedule still runs about as often as the weekday occurs
-    /// there: every Monday between the 1st and 7th is once in those days.
+    /// A date wins over a weekday. Inside a range of days a weekday means both, which <see cref="DayRangeRelaxer"/> works out.
     /// </summary>
-    private static Draft DropWeekday(Draft draft, CronDialect dialect)
+    private static Draft SettleWeekday(Draft draft, CronDialect dialect)
     {
         if (PhraseWriter.Day(draft.Spec) is not { } day || PhraseWriter.Weekdays(draft.Spec) is not { } weekdays)
         {
             return draft;
         }
 
-        var spec = draft.Spec.DayStart is null ? draft.Spec : DayRangeRelaxer.Spread(draft.Spec);
-        return (draft with { Spec = CompileRules.WithoutWeekdays(spec) })
-            .Because($"\"{day}\" and \"on {weekdays}\" both say which day to run, so only \"{day}\" is used for {dialect.Name}.");
+        if (draft.Spec.DayStart is null)
+        {
+            return (draft with { Spec = CompileRules.WithoutWeekdays(draft.Spec) })
+                .Because($"\"{day}\" and \"on {weekdays}\" both say which day to run, so {dialect.Name} uses only \"{day}\".");
+        }
+
+        var both = $"\"on {weekdays}\" and \"{IntervalRelaxer.WithoutEachMonth(day)}\" both say which day to run";
+        return draft.Because(dialect.BothDayFieldsMatch
+            ? $"{both}, so {dialect.Name} runs on the days that are both."
+            : $"{both}. {dialect.Name} cannot combine them, so it runs about as often on dates of that range.");
     }
 
     /// <summary>
@@ -50,12 +56,9 @@ internal static class ClauseRelaxer
     private static Draft DropUnusedTime(Draft draft, CronDialect dialect)
     {
         var spec = draft.Spec;
-        var choosesMinutes = spec.MinuteList is { Count: > 0 } || spec.MinuteStart.HasValue;
-        var runsEveryHour = spec is { Unit: IntervalUnit.Seconds or IntervalUnit.Minutes } or { Unit: IntervalUnit.Hours, Interval: 1 };
-
-        return choosesMinutes && runsEveryHour && PhraseWriter.Time(spec) is { } time
+        return CompileRules.LeavesHourOpen(spec)
             ? (draft with { Spec = spec with { TimeOfDay = null } })
-            .Because($"\"{PhraseWriter.Interval(spec)}\" and \"{time}\" do not say whether to run only in that hour, so \"{time}\" is not used for {dialect.Name}.")
+            .Because($"\"{PhraseWriter.Interval(spec)}\" and \"{PhraseWriter.Time(spec)}\" do not say whether to run only in that hour, so {dialect.Name} runs in every hour.")
             : draft;
     }
 
@@ -63,15 +66,15 @@ internal static class ClauseRelaxer
     /// "every 3 months on april 10" is every April 10
     /// </summary>
     private static Draft DropMonthInterval(Draft draft, CronDialect dialect) =>
-        draft.Spec is { Unit: IntervalUnit.Months, Interval: > 1 and < 12 } spec && PhraseWriter.Months(spec) is { } months
-            ? (draft with { Spec = spec with { Interval = 1 } })
-            .Because($"\"{PhraseWriter.Interval(spec)}\" and \"{months}\" both say which months to run in, so only \"{months}\" is used for {dialect.Name}.")
+        CompileRules.ChoosesMonthsTwice(draft.Spec) && PhraseWriter.Months(draft.Spec) is { } months
+            ? (draft with { Spec = draft.Spec with { Interval = 1 } })
+            .Because($"\"{PhraseWriter.Interval(draft.Spec)}\" and \"{months}\" both say which months to run in, so {dialect.Name} uses only \"{months}\".")
             : draft;
 
     /// <summary>
     /// "every month on monday" is the first Monday, "every month in january" is January 1
     /// </summary>
-    private static Draft PickDay(Draft draft, CronDialect dialect)
+    private static Draft PickDay(Draft draft, ScheduleSpec asked, CronDialect dialect)
     {
         var spec = draft.Spec;
         if (spec.Unit is not (IntervalUnit.Months or IntervalUnit.Years) || DayRuleReader.OfMonth(spec).Count > 0)
@@ -79,25 +82,18 @@ internal static class ClauseRelaxer
             return draft;
         }
 
-        var interval = PhraseWriter.Interval(spec);
+        var interval = PhraseWriter.Interval(asked);
         if (PhraseWriter.Weekdays(spec) is { } weekdays)
         {
-            var first = FirstOf(spec);
+            var first = IntervalRelaxer.FirstOf(spec);
             var fitting = DayRelaxer.Fit(first, draft.Build(), dialect);
             return (draft with { Spec = CompileRules.WithoutWeekdays(spec), Day = fitting }).Because(
                 $"\"{interval} on {weekdays}\" does not say which one" +
-                (fitting == first ? $", so the first is used for {dialect.Name}." : $", and {dialect.Name} cannot pick one."));
+                (fitting == first ? $", so {dialect.Name} uses the first." : $", and {dialect.Name} cannot pick one."));
         }
 
         return spec.Unit == IntervalUnit.Months && PhraseWriter.Months(spec) is { } months
-            ? draft.Because($"\"{interval} {months}\" does not say which day, so the 1st is used for {dialect.Name}.")
+            ? draft.Because($"\"{interval} {months}\" does not say which day, so {dialect.Name} uses the 1st.")
             : draft;
     }
-
-    private static DayRule FirstOf(ScheduleSpec spec) => DayRuleReader.OfWeek(spec)[0].Days switch
-    {
-        [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday] => new NearestWeekday(1),
-        _ when spec.DayPattern == DayPattern.Weekends => new NthWeekday(DayOfWeek.Saturday, 1),
-        _ => new NthWeekday(spec.DayOfWeek ?? spec.DayOfWeekStart ?? spec.DayOfWeekList![0], 1)
-    };
 }

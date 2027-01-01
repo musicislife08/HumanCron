@@ -32,11 +32,22 @@ internal static class ScheduleDescription
     /// <summary>
     /// Where a step through the days of the month starts again. Goes last, so that the time stays next to the days.
     /// </summary>
-    private static string Restart(CronSchedule schedule) =>
-        StepThroughDays(schedule) is { } step ? $", starting again on the {PhraseText.Ordinal(step.Start)} of each month" : "";
+    private static string Restart(CronSchedule schedule)
+    {
+        if (StepThroughDays(schedule) is not { } step)
+        {
+            return "";
+        }
 
-    private static Step? StepThroughDays(CronSchedule schedule) =>
-        schedule.Day is DaysOfMonth { Days: Step { Interval: > 1 } step } && step.Values(1, 31).Count > 2 ? step : null;
+        var restart = $", starting again on the {PhraseText.Ordinal(step.Start)} of each month";
+        return schedule.Day is WeekdaysOnDates both ? $"{restart}, and only on {Weekdays(both.Weekdays)}" : restart;
+    }
+
+    private static Step? StepThroughDays(CronSchedule schedule)
+    {
+        var dates = schedule.Day is WeekdaysOnDates both ? both.Dates : schedule.Day as DaysOfMonth;
+        return dates?.Days is Step { Interval: > 1 } step && step.Values(1, 31).Count > 2 ? step : null;
+    }
 
     private static string Days(CronSchedule schedule)
     {
@@ -55,6 +66,12 @@ internal static class ScheduleDescription
             return $"every {step.Interval} days{until}{inMonths}{inYear}";
         }
 
+        if (schedule.Day is WeekdaysOnDates both)
+        {
+            return $"every {Weekdays(both.Weekdays)} that falls on the {Runs(both.Dates.Days.Values(1, 31), PhraseText.Ordinal)} of " +
+                   (months.Count == 12 ? "every month" : monthNames) + inYear;
+        }
+
         var everyYear = schedule.Year is null ? "every year " : "";
         if (months is [var month] && schedule.Day is DaysOfMonth days && days.Days.Values(1, 31) is [var day])
         {
@@ -70,13 +87,14 @@ internal static class ScheduleDescription
     {
         EveryDay => "every day",
         DaysOfWeek { Days.Count: 7 } => "every day",
-        DaysOfWeek
-        {
-            Days: [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday]
-        } => "every Monday to Friday",
-        DaysOfWeek weekdays => $"every {Names(weekdays.Days)}",
+        DaysOfWeek weekdays => $"every {Weekdays(weekdays.Days)}",
         _ => null
     };
+
+    private static string Weekdays(IReadOnlyList<DayOfWeek> days) =>
+        days is [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday]
+            ? "Monday to Friday"
+            : PhraseText.JoinWithAnd(days.Select(day => $"{day}").ToList());
 
     private static string NamedDay(DayRule rule) => rule switch
     {

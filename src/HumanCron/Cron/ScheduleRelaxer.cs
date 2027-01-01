@@ -20,8 +20,9 @@ internal static class ScheduleRelaxer
     {
         var draft = new Draft(spec, null, []);
         draft = YearRelaxer.Relax(draft, dialect);
-        draft = ClauseRelaxer.Relax(draft, dialect);
+        draft = ClauseRelaxer.Relax(draft, spec, dialect);
         draft = IntervalRelaxer.Relax(draft, spec, dialect);
+        draft = DayRangeRelaxer.Combine(draft, dialect);
         draft = ClauseRelaxer.FillInDecember(draft, spec, dialect);
 
         var window = WindowRelaxer.Relax(draft, dialect);
