@@ -27,10 +27,16 @@ jobs:
       run: dotnet restore
 
     - name: Build
+      id: build
       run: dotnet build --no-restore --configuration Release
 
-    - name: Test
-      run: dotnet test --no-build --configuration Release --verbosity normal --logger "trx;LogFilePrefix=test-results"
+    - name: Test on .NET 10
+      run: dotnet test --no-build --configuration Release --framework net10.0 --verbosity normal --logger "trx;LogFilePrefix=test-results-net10"
+
+    # Also runs when .NET 10 fails, so that one run shows the results of both
+    - name: Test on .NET 11
+      if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+      run: dotnet test --no-build --configuration Release --framework net11.0 --verbosity normal --logger "trx;LogFilePrefix=test-results-net11"
 
     - name: Publish test results
       uses: dorny/test-reporter@v1
