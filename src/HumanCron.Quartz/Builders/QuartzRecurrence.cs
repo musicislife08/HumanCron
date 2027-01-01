@@ -1,6 +1,7 @@
 using HumanCron.Cron;
 using HumanCron.Cron.Days;
 using HumanCron.Models.Internal;
+using HumanCron.Validation;
 using NodaTime;
 using System;
 using System.Collections.Generic;
@@ -15,7 +16,7 @@ namespace HumanCron.Quartz;
 /// in every fifth month
 /// </summary>
 /// <param name="Interval">2 for every second week</param>
-/// <param name="Unit">Days, weeks, months, or years when the phrase names a month</param>
+/// <param name="Unit">Days, weeks, months or years</param>
 /// <param name="Fitting">Every day and time that fits the phrase, if it ran in every week or month</param>
 /// <param name="NamesDay">Whether the phrase names the day. Otherwise it is the day of the start.</param>
 /// <param name="NamesStart">
@@ -31,21 +32,24 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
         var day = DayRuleReader.OfMonth(spec).Concat<DayRule>(DayRuleReader.OfWeek(spec)).FirstOrDefault();
         var yearly = spec.Unit == IntervalUnit.Years;
 
-        // "every 2 years in april" runs on the 1st, like "every year in april"
-        var namesDay = day is not null || (yearly && namesMonth);
         var fitting = CronScheduleBuilder.Build(spec with { Interval = 1 });
+        var namesStart = spec != new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone };
+
+        // Several years fill in January and the 1st, like "every year". Without a month in the rule, a start in February
+        // would never find a 31st, and Quartz fails when it finds no run.
+        var fillsInDate = yearly && namesStart;
+        var namesDay = day is not null || fillsInDate;
 
         return new QuartzRecurrence(
-            // Without a month, the years count from the month of the start
-            yearly && !namesMonth ? spec.Interval * 12 : spec.Interval,
-            yearly && !namesMonth ? IntervalUnit.Months : spec.Unit,
+            spec.Interval,
+            spec.Unit,
             (fitting with
             {
-                Months = namesMonth ? fitting.Months : new AnyValue(),
+                Months = namesMonth || fillsInDate ? fitting.Months : new AnyValue(),
                 Day = namesDay ? fitting.Day : new EveryDay()
             }).RunBy(CronDialect.Quartz),
             namesDay,
-            spec != new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone });
+            namesStart);
     }
 
     /// <summary>
@@ -64,21 +68,37 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
         select date;
 
     /// <summary>
-    /// The schedule with only the months that the interval reaches
+    /// The smallest gap between two runs
     /// </summary>
-    public CronSchedule WithReachedMonths(LocalDate start)
+    public TimeSpan ShortestGap(LocalDate start)
     {
-        if (Unit != IntervalUnit.Months)
+        if (NamesStart)
         {
-            return Fitting;
+            return TightestGapCalculator.Calculate(Fitting, Dates(start));
         }
 
-        var first = new LocalDate(start.Year, start.Month, 1);
-        var months = Enumerable.Range(0, 12).Select(count => first.PlusMonths(count * Interval))
-            .Where(month => Fitting.Year is null || month.Year == Fitting.Year)
-            .Select(month => month.Month).ToList();
-        return Fitting with { Months = new ValueList(months) };
+        // The caller decides when it starts, so every day it can start on counts
+        return Unit switch
+        {
+            IntervalUnit.Days => TimeSpan.FromDays(Interval),
+            IntervalUnit.Weeks => TimeSpan.FromDays(7) * Interval,
+            _ => TimeSpan.FromDays((
+                from month in Enumerable.Range(0, 48).Select(new LocalDate(2000, 1, 1).PlusMonths)
+                let next = month.PlusMonths(Unit == IntervalUnit.Years ? Interval * 12 : Interval)
+                from day in Enumerable.Range(1, 31)
+                select Period.DaysBetween(WithDay(month, day), WithDay(next, day))).Min())
+        };
     }
+
+    /// <summary>
+    /// The months it runs in when it counts from the given date, as far as Quartz plans ahead. Each is its first day.
+    /// </summary>
+    public IReadOnlyList<DateOnly> ReachedMonths(LocalDate start) => (
+        from count in Enumerable.Range(0, FittingTimes.YearsAhead * 12 + 1)
+        let month = new LocalDate(start.Year, start.Month, 1).PlusMonths(count)
+        where (Fitting.Year is null || month.Year == Fitting.Year) && Fitting.Months.Values(1, 12).Contains(month.Month) &&
+              (Unit is IntervalUnit.Days or IntervalUnit.Weeks || IsCounted(start, month))
+        select month.ToDateOnly()).ToList();
 
     /// <summary>
     /// When the trigger must start so that the given run is its first one
@@ -93,14 +113,25 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
 
         // The clocks skip this time. Quartz runs it after the change, but only when the trigger starts before it.
         var beforeChange = mapping.EarlyInterval.End - Duration.FromSeconds(1);
-        return beforeChange.InZone(zone).Date == firstRun.Date
+
+        // When midnight is skipped, that is the day before. It must still be in the same week, month or year, because
+        // Quartz counts from there.
+        return IsInSamePeriod(beforeChange.InZone(zone).Date, firstRun.Date)
             ? beforeChange
             : (EndOfPreviousPeriod(firstRun.Date) + new LocalTime(23, 59, 59)).InZoneLeniently(zone).ToInstant();
     }
 
+    private bool IsInSamePeriod(LocalDate first, LocalDate second) => Unit switch
+    {
+        IntervalUnit.Weeks => StartOfWeek(first) == StartOfWeek(second),
+        IntervalUnit.Months => first.Year == second.Year && first.Month == second.Month,
+        IntervalUnit.Years => first.Year == second.Year,
+        _ => first == second
+    };
+
     /// <summary>
-    /// The clocks skip midnight, and the day before can belong to another week or month. So the trigger starts at the
-    /// very end of the last week, month or year that counts, after all of its runs.
+    /// For a first run on the first day of a week, month or year. The trigger starts at the very end of the last one that
+    /// counts, after all of its runs, and no earlier day of the new one exists.
     /// </summary>
     private LocalDate EndOfPreviousPeriod(LocalDate date) => Unit switch
     {
@@ -126,8 +157,12 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
     {
         IntervalUnit.Days => true,
         IntervalUnit.Weeks => date.DayOfWeek == start.DayOfWeek,
-        _ => date.Day == Math.Min(start.Day, DateTime.DaysInMonth(date.Year, date.Month))
+        IntervalUnit.Months => date == WithDay(date, start.Day),
+        _ => date.Month == start.Month && date == WithDay(date, start.Day)
     };
+
+    private static LocalDate WithDay(LocalDate month, int day) =>
+        new(month.Year, month.Month, Math.Min(day, DateTime.DaysInMonth(month.Year, month.Month)));
 
     /// <summary>Weeks start on Sunday, as in cron</summary>
     private static LocalDate StartOfWeek(LocalDate date) => date.PlusDays(-((int)date.DayOfWeek % 7));

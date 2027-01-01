@@ -1,5 +1,6 @@
 using HumanCron.Tests.Converters;
 using NodaTime;
+using NodaTime.TimeZones;
 using Quartz;
 using Quartz.Extensibility;
 
@@ -11,10 +12,17 @@ namespace HumanCron.Tests.Quartz;
 [TestFixture]
 public class QuartzRandomPhraseTests
 {
-    private const int Phrases = 400;
+    private const int Phrases = 800;
 
     [TestCase("America/New_York")]
     [TestCase("America/Phoenix")]
+    [TestCase("Asia/Kolkata")]
+    [TestCase("Australia/Sydney")]
+    [TestCase("Australia/Adelaide")]
+    [TestCase("Australia/Lord_Howe")]
+    [TestCase("America/Santiago")]
+    [TestCase("Africa/Cairo")]
+    [TestCase("Asia/Beirut")]
     public void Trigger_RunsWhenThePhraseSays(string zoneId)
     {
         var zone = DateTimeZoneProviders.Tzdb[zoneId];
@@ -27,6 +35,11 @@ public class QuartzRandomPhraseTests
 
             // Full seconds, because Quartz has no smaller unit
             var now = Instant.FromUtc(2027, 1, 1, 12, 0) + NodaTime.Duration.FromSeconds(random.Next(90 * 86400));
+            if (random.Next(3) > 0 && zone.GetZoneIntervals(now, now + NodaTime.Duration.FromDays(300)).Skip(1).ToList() is { Count: > 0 } changes)
+            {
+                // Around a clock change, where the first run is hardest
+                now = random.GetItems<ZoneInterval>(changes.ToArray(), 1)[0].Start + NodaTime.Duration.FromSeconds(random.Next(-86400, 7200));
+            }
 
             // At least 14 months, with both clock changes. Long enough for several runs of longer intervals, but not
             // until December 31, 2037, when .NET wrongly believes that the clocks change in New York.
@@ -45,6 +58,8 @@ public class QuartzRandomPhraseTests
             var actual = QuartzConverting.Runs(trigger).TakeWhile(run => run <= end).ToList();
             var difference = Enumerable.Range(0, Math.Max(expected.Count, actual.Count))
                 .FirstOrDefault(index => index >= expected.Count || index >= actual.Count || expected[index] != actual[index], -1);
+            Assert.That(
+                actual.FirstOrDefault(now), Is.GreaterThanOrEqualTo(phrase.CountsFromTheTrigger ? now - NodaTime.Duration.FromHours(1) : now), phrase.Text);
             Assert.That(
                 difference, Is.EqualTo(-1),
                 $"'{phrase.Text}' from {now.InZone(zone)} as {form.Name}: expected {Describe(expected)}, but Quartz runs {Describe(actual)}");

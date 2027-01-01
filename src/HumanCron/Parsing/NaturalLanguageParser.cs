@@ -2,7 +2,6 @@ using HumanCron.Abstractions;
 using HumanCron.Cron;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
-using HumanCron.Validation;
 using NodaTime;
 using System;
 
@@ -33,7 +32,6 @@ internal sealed class NaturalLanguageParser : IScheduleParser
 
         return Read(phrase, options.TimeZone, options.Mode, target) switch
         {
-            ParseResult<ScheduleSpec>.Success parsed => ApplyMinIntervalFloor(parsed, naturalLanguage, options),
             ParseResult<ScheduleSpec>.Error error => AddSuggestion(error, phrase, options.TimeZone, target),
             var result => result
         };
@@ -69,21 +67,5 @@ internal sealed class NaturalLanguageParser : IScheduleParser
         return Read(suggestion, timeZone, TranslationMode.Strict, target) is ParseResult<ScheduleSpec>.Success && target.CanRun(suggestion)
             ? error with { Message = $"{error.Message} Try \"{suggestion}\"." }
             : error;
-    }
-
-    /// <summary>
-    /// Enforces ScheduleParserOptions.MinInterval (if set). In relaxed mode the schedule that will run can
-    /// differ from the phrase, so the converter checks the final schedule instead.
-    /// </summary>
-    private static ParseResult<ScheduleSpec> ApplyMinIntervalFloor(
-        ParseResult<ScheduleSpec>.Success parsed, string naturalLanguage, ScheduleParserOptions options)
-    {
-        if (options.Mode == TranslationMode.Strict && options.MinInterval is { } minInterval &&
-            new MinIntervalFloor(minInterval, naturalLanguage).FindViolation(TightestGapCalculator.Calculate(parsed.Value)) is { } violation)
-        {
-            return new ParseResult<ScheduleSpec>.Error(violation, ParseErrorReason.BelowMinInterval);
-        }
-
-        return parsed;
     }
 }

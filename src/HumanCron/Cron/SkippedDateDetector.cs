@@ -16,19 +16,22 @@ internal static class SkippedDateDetector
 {
     /// <param name="schedule">The schedule as the user wrote it</param>
     /// <param name="dialect">Where it runs, because schedulers treat the weekday nearest a missing day differently</param>
-    public static ParseWarning? Detect(CronSchedule schedule, CronDialect dialect)
+    /// <param name="reached">
+    /// The first day of every month it runs in, when it skips months or years. Null when it skips none.
+    /// </param>
+    public static ParseWarning? Detect(CronSchedule schedule, CronDialect dialect, IReadOnlyList<DateOnly>? reached = null)
     {
         var message = schedule.Day switch
         {
             DaysOfMonth { Days: ValueList list, IsWrappedRange: false } =>
-                DescribeSkipped(list.Values(1, 31).Select(day => DescribeMissing(schedule, day, PhraseText.Ordinal(day)))),
+                DescribeSkipped(list.Values(1, 31).Select(day => DescribeMissing(schedule, reached, day, PhraseText.Ordinal(day)))),
             LastDay last =>
-                DescribeSkipped([DescribeMissing(schedule, last.DaysBefore + 1, $"{PhraseText.Ordinal(last.DaysBefore + 1)} to last day")]),
-            NearestWeekday nearest => DescribeMissing(schedule, nearest.Day, PhraseText.Ordinal(nearest.Day)) is { } missing
+                DescribeSkipped([DescribeMissing(schedule, reached, last.DaysBefore + 1, $"{PhraseText.Ordinal(last.DaysBefore + 1)} to last day")]),
+            NearestWeekday nearest => DescribeMissing(schedule, reached, nearest.Day, PhraseText.Ordinal(nearest.Day)) is { } missing
                 ? $"There is {missing}. Those runs " +
                   (dialect.MovesMissingDayToLastWeekday ? "happen on the last weekday of the month instead." : "are skipped.")
                 : null,
-            NthWeekday nth => DescribeMissingWeekday(schedule, nth),
+            NthWeekday nth => DescribeMissingWeekday(schedule, reached, nth),
             _ => null
         };
 
@@ -44,8 +47,13 @@ internal static class SkippedDateDetector
     /// <summary>
     /// "no 31st in February and April", or null when every month of the schedule has the day
     /// </summary>
-    private static string? DescribeMissing(CronSchedule schedule, int day, string name)
+    private static string? DescribeMissing(CronSchedule schedule, IReadOnlyList<DateOnly>? reached, int day, string name)
     {
+        if (reached is not null)
+        {
+            return DescribeMissing(reached, day, name);
+        }
+
         // Without a year, a common year shows every month that can be too short.
         var months = schedule.Months.Values(1, 12)
             .Where(month => DateTime.DaysInMonth(schedule.Year ?? 2027, month) < day)
@@ -56,11 +64,31 @@ internal static class SkippedDateDetector
         return months.Count == 0 ? null : $"no {name} in {JoinWithAnd(months)}{exception}";
     }
 
-    private static string? DescribeMissingWeekday(CronSchedule schedule, NthWeekday nth)
+    /// <summary>
+    /// The same when only some months and years count. Every 4 years from a leap year gives no
+    /// warning, although 2100 has no February 29: nobody who asks for that needs to hear about it.
+    /// </summary>
+    private static string? DescribeMissing(IReadOnlyList<DateOnly> reached, int day, string name)
+    {
+        var missing = reached.Where(month => Length(month) < day && !(month is { Month: 2, Year: var year } && day == 29 && year % 4 == 0)).ToList();
+        if (missing.Count == 0)
+        {
+            return null;
+        }
+
+        var leapDay = day == 29
+            ? reached.Any(month => month.Month == 2 && Length(month) == 29) ? ", except in leap years" : " in the years this runs"
+            : "";
+        return $"no {name} in {JoinWithAnd(missing.Select(month => month.Month).Distinct().Order().Select(MonthName).ToList())}{leapDay}";
+
+        static int Length(DateOnly month) => DateTime.DaysInMonth(month.Year, month.Month);
+    }
+
+    private static string? DescribeMissingWeekday(CronSchedule schedule, IReadOnlyList<DateOnly>? reached, NthWeekday nth)
     {
         // No month has a 5th Monday in every year, but all months of one given year can have it.
-        var months = schedule.Months.Values(1, 12);
-        if (nth.Nth < 5 || (schedule.Year is not null && schedule.SampleDates().Count() == months.Count))
+        var months = reached?.Select(month => month.Month).Distinct().ToList() ?? schedule.Months.Values(1, 12);
+        if (nth.Nth < 5 || reached?.All(month => nth.DaysIn(month.Year, month.Month).Count > 0) == true || (schedule.Year is not null && schedule.SampleDates().Count() == months.Count))
         {
             return null;
         }

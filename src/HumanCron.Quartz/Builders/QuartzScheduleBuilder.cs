@@ -39,11 +39,10 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
     public ParseResult<QuartzSchedulePlan> Build(ScheduleSpec spec) => CreateTranslator(new NaturalLanguageParser()).Translate(spec);
 
     /// <summary>
-    /// The steps from a phrase to a schedule. The floor applies to the real gap between runs, not to the wording:
-    /// "every 2 weeks on monday,thursday" runs at least 3 days apart.
+    /// The steps from a phrase to a schedule
     /// </summary>
     internal PhraseTranslator<QuartzSchedulePlan> CreateTranslator(IScheduleParser parser) =>
-        new(parser, CronDialect.Quartz, Build, checksPhrase: false);
+        new(parser, CronDialect.Quartz, Build);
 
     private ParseResult<QuartzSchedulePlan> Build(ScheduleSpec spec, SuggestionTarget target, MinIntervalFloor? floor)
     {
@@ -145,20 +144,15 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
             return RefuseSingleRun(spec);
         }
 
-        if (floor is not null)
+        if (floor?.FindViolation(recurrence.ShortestGap(firstRun.Date)) is { } violation)
         {
-            // Without a start time, the caller decides from which day it counts, so the shortest months apply.
-            var gap = recurrence.NamesStart ? TightestGapCalculator.Calculate(recurrence.Fitting, dates) : TightestGapCalculator.Calculate(largest);
-            if (floor.FindViolation(gap) is { } violation)
-            {
-                return new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval);
-            }
+            return new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval);
         }
 
         return Accept(
             QuartzRecurrenceBuilder.Build(recurrence, spec.TimeZone),
             recurrence.NamesStart ? recurrence.StartFor(firstRun, spec.TimeZone) : null,
-            SkippedDateDetector.Detect(recurrence.WithReachedMonths(firstRun.Date), CronDialect.Quartz));
+            SkippedDateDetector.Detect(recurrence.Fitting, CronDialect.Quartz, recurrence.ReachedMonths(firstRun.Date)));
     }
 
     private static ParseResult<QuartzSchedulePlan> BuildCalendarInterval(
@@ -169,8 +163,7 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
             return Refuse(CronScheduleCompiler.Explain(problem, spec, target));
         }
 
-        // The gap of a plain interval is the interval
-        if (floor?.FindViolation(TightestGapCalculator.Calculate(largest)) is { } violation)
+        if (floor?.FindViolation(QuartzCalendarIntervalBuilder.Gap(largest)) is { } violation)
         {
             return new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval);
         }

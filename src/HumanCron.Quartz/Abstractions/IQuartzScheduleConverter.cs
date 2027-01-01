@@ -43,14 +43,16 @@ public interface IQuartzScheduleConverter
     /// <returns>ParseResult with IScheduleBuilder, or an Error when Quartz cannot run exactly this</returns>
     /// <example>
     /// <code>
-    /// // Use default misfire handling (SmartPolicy)
-    /// var result = converter.ToQuartzSchedule("1d at 2pm");
-    ///
-    /// // Skip missed executions
-    /// var result = converter.ToQuartzSchedule("1d at 2pm", CronTriggerMisfireInstruction.DoNothing);
-    ///
+    /// // Cron schedules such as this one need no start time
+    /// var result = converter.ToQuartzSchedule("every day at 2pm", CronTriggerMisfireInstruction.DoNothing);
     /// if (result is ParseResult&lt;IScheduleBuilder&gt;.Success success)
     /// {
+    ///     if (success.Warnings.Any(warning => warning.Kind == ParseWarningKind.StartTimeRequired))
+    ///     {
+    ///         // "every 2 weeks on friday": use CreateTriggerBuilder, or set the start time yourself.
+    ///         // Without it, the trigger can run on other dates, or Quartz fails to schedule it.
+    ///     }
+    ///
     ///     var trigger = TriggerBuilder.Create()
     ///         .WithSchedule(success.Value)
     ///         .Build();
@@ -81,7 +83,8 @@ public interface IQuartzScheduleConverter
     /// var options = new ScheduleParserOptions { MinInterval = TimeSpan.FromMinutes(15) };
     /// var result = converter.ToQuartzSchedule("every 5 minutes", options); // Error: runs more often than 15 minutes
     ///
-    /// if (result is ParseResult&lt;IScheduleBuilder&gt;.Success success)
+    /// // Cron schedules such as this one need no start time
+    /// if (converter.ToQuartzSchedule("every day at 2pm", options) is ParseResult&lt;IScheduleBuilder&gt;.Success success)
     /// {
     ///     var trigger = TriggerBuilder.Create()
     ///         .WithSchedule(success.Value)

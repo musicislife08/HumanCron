@@ -21,8 +21,8 @@ internal static class FittingTimes
     /// <param name="schedule">The days and times that fit</param>
     /// <param name="now">The current time in the user's zone</param>
     /// <param name="mustExist">
-    /// Whether to pass over a time that the clocks skip that day. Otherwise it counts as the moment at which Quartz
-    /// runs it, after the clock change.
+    /// Whether to pass over a time that the clocks skip that day. Otherwise it fits until the clocks change. Quartz then
+    /// runs it after the change.
     /// </param>
     public static LocalDateTime? FindNext(CronSchedule schedule, ZonedDateTime now, bool mustExist = false) =>
         (from day in schedule.FireDates(now.Year, now.Year + YearsAhead)
@@ -30,8 +30,9 @@ internal static class FittingTimes
             where date >= now.Date
             from time in TimesOfDay(schedule)
             let run = date + time
-            where run.InZoneLeniently(now.Zone).ToInstant() > now.ToInstant()
-            where !mustExist || now.Zone.MapLocal(run).Count > 0
+            let clock = now.Zone.MapLocal(run)
+            where (clock.Count == 0 ? clock.EarlyInterval.End : clock.First().ToInstant()) > now.ToInstant()
+            where !mustExist || clock.Count > 0
             select (LocalDateTime?)run).FirstOrDefault();
 
     private static IEnumerable<LocalTime> TimesOfDay(CronSchedule schedule) =>

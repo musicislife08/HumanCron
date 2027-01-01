@@ -4,8 +4,8 @@ using System;
 namespace HumanCron.Validation;
 
 /// <summary>
-/// The limit of <see cref="ScheduleParserOptions.MinInterval"/> for one phrase. The parser checks the phrase, and a
-/// converter checks the schedule that will run.
+/// The limit of <see cref="ScheduleParserOptions.MinInterval"/> for one phrase. Every converter checks it
+/// against the schedule that will run.
 /// </summary>
 /// <param name="MinInterval">The smallest gap allowed between two runs</param>
 /// <param name="Phrase">The phrase as the user wrote it</param>

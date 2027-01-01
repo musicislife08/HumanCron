@@ -35,13 +35,6 @@ internal static class QuartzRecurrenceBuilder
                 $"Quartz cannot combine \"{interval}\" with \"{sameChoice}\", because both say which day to run.");
         }
 
-        if (recurrence.Unit == IntervalUnit.Years && schedule.Months.Values(1, 12) is [2] &&
-            schedule.Day is DaysOfMonth { Days: var days } && days.Values(1, 31) is [29])
-        {
-            return IntervalAdvice.RefuseCombination(
-                spec, $"Quartz cannot run something {interval} on february 29, because it fails in a year without that date.");
-        }
-
         var usesPosition = IsFirstWeekday(schedule.Day) || IsLastWeekday(schedule.Day);
         var reason = schedule.Day switch
         {

@@ -38,8 +38,8 @@ public class QuartzSuggestionTests
         "every 10 days on monday",
         """Quartz cannot combine "every 10 days" with "on monday", because both say which day to run.""")]
     [TestCase(
-        "every 2 years on february 29",
-        """Quartz cannot run something every 2 years on february 29, because it fails in a year without that date. The closest it can run is "every year on february 29th".""")]
+        "every 75 years on february 29",
+        """Quartz plans about 100 years ahead, so "every 75 years on february 29th" would run only once.""")]
     [TestCase(
         "every 1000 years",
         """Quartz plans about 100 years ahead, so "every 1000 years" would run only once.""")]

@@ -128,7 +128,7 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
             ParseWarningKind.StartTimeRequired,
             $"This schedule starts counting on {start.Date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)} at " +
             $"{PhraseText.Time(start.TimeOfDay.ToTimeOnly())} ({timeZone.Id}), and it cannot hold that start time itself. " +
-            "CreateTriggerBuilder creates a trigger that starts then. Otherwise, set the start time of your trigger.");
+            "Without that start time it can run on other dates, or fail. CreateTriggerBuilder creates a trigger that starts then. Otherwise, set the start time of your trigger.");
     }
 
     public ParseResult<string> ToNaturalLanguage(IScheduleBuilder? scheduleBuilder)

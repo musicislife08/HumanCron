@@ -31,6 +31,9 @@ public sealed record ScheduleParserOptions
     /// Optional floor on the tightest allowed gap between consecutive firings.
     /// Null (default) = no floor, matching today's behavior.
     ///
+    /// The converters apply it to the schedule that will really run, not to the wording, in both modes. "every monday" passes
+    /// a floor of 7 days. The smallest gap counts, measured on the clock: "every day at hours 0,23" runs an hour apart.
+    ///
     /// Inclusive boundary: a schedule is valid when its tightest gap is greater than or
     /// equal to MinInterval. Only schedules that fire strictly more often than this are
     /// rejected. For example, with MinInterval = 15 minutes, "every 15 minutes" is allowed

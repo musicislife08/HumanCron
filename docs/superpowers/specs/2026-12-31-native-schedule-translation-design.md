@@ -108,7 +108,7 @@ describes strict behavior everywhere else.
 
 Relaxed refuses only two things: text HumanCron does not understand (`every blursday`, `at 25:00`), and
 schedules below `MinInterval`. It never returns `NotSupportedByTarget`. `MinInterval` is checked against
-the schedule that will run, not only against the phrase.
+the schedule that will run, never against the wording, in both modes.
 
 "Closest" is decided in this order:
 
@@ -262,8 +262,11 @@ error.
 3. **Calendar interval** for uneven intervals of seconds, minutes and hours, such as
    `every 45 minutes`. Measured: recurrence rules misplace these when clocks change.
 
-- `every 5 months on 31` skips months without a 31st, like cron. Quartz fails on February 29 with an
-  interval of several years, so that is an error.
+- `every 5 months on 31` skips months without a 31st, like cron. Several years on February 29 start on
+  the next February 29 and skip counted years without one, with a warning. An interval that would run only
+  once within 100 years is an error. Quartz fails when it finds no next run.
+- Several years fill in what is missing like `every year`: `every 2 years on the 15th` is January 15.
+  `every 2 years` alone counts from the start of the trigger.
 - A year limit on an uneven interval of days, weeks or months starts the trigger in that year and ends
   the recurrence rule with `UNTIL`. Measured: it stops as expected. Calendar intervals have no end, so
   a year limit on uneven seconds, minutes or hours is an error; relaxed drops the year.

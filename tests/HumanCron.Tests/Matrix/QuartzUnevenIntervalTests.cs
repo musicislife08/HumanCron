@@ -3,6 +3,7 @@ using HumanCron.Parsing;
 using HumanCron.Tests.Converters;
 using NodaTime;
 using Quartz;
+using Quartz.Extensibility;
 
 namespace HumanCron.Tests.Matrix;
 
@@ -34,6 +35,10 @@ public class QuartzUnevenIntervalTests
         ["every 5 months on weekday nearest the 1st", "2027-02-01 00:00", "2027-07-01 00:00", "2027-12-01 00:00", "2028-05-01 00:00", "2028-10-02 00:00"],
         ["every 5 months on weekday nearest the 31st", "2027-01-29 00:00", "2027-06-30 00:00", "2027-11-30 00:00"],
         ["every 2 years on the 15th", "2027-01-15 00:00", "2029-01-15 00:00"],
+        ["every 2 years at 9am", "2028-01-01 09:00", "2030-01-01 09:00"],
+        ["every 24 months on the 15th", "2027-01-15 00:00", "2029-01-15 00:00"],
+        ["every 2 years on 3rd friday", "2027-01-15 00:00", "2029-01-19 00:00"],
+        ["every 36 months on the 31st", "2027-01-31 00:00", "2030-01-31 00:00"],
         ["every 2 years in april", "2027-04-01 00:00", "2029-04-01 00:00"],
         ["every 2 years on the 15th in january,june", "2027-01-15 00:00", "2027-06-15 00:00", "2029-01-15 00:00"],
         ["every 2 years on last day in february", "2027-02-28 00:00", "2029-02-28 00:00", "2031-02-28 00:00"],
@@ -99,6 +104,66 @@ public class QuartzUnevenIntervalTests
                 .Select(run => run.ToString("yyyy-MM-dd HH:mm", null));
     }
 
+    /// <summary>
+    /// The first run is on a midnight that the clocks skip, and earlier days of the same week, month or year fit too
+    /// </summary>
+    [TestCase("every 2 weeks on weekdays", "Africa/Cairo", "2027-04-29T12:00Z", "2027-04-30 01:00", "2027-05-10 00:00")]
+    [TestCase("every 2 weeks on monday,friday", "Africa/Cairo", "2027-04-29T12:00Z", "2027-04-30 01:00", "2027-05-10 00:00")]
+    [TestCase("every 2 weeks at hours 0,12 on tuesday,friday", "Africa/Cairo", "2027-04-29T12:00Z", "2027-04-30 01:00", "2027-04-30 12:00", "2027-05-11 00:00")]
+    [TestCase("every 5 months on the 1st and 5th", "America/Santiago", "2027-09-04T17:00Z", "2027-09-05 01:00", "2028-02-01 00:00")]
+    [TestCase("every 2 years on the 5th in march,september", "America/Santiago", "2027-09-04T17:00Z", "2027-09-05 01:00", "2029-03-05 00:00")]
+    [TestCase("every 2 years on the 18th,28th in march", "Asia/Beirut", "2027-03-27T17:00Z", "2027-03-28 01:00", "2029-03-18 00:00")]
+    // The skipped midnight starts the week, the month or the year
+    [TestCase("every 2 weeks on sunday,saturday", "Asia/Beirut", "2027-03-27T17:00Z", "2027-03-28 01:00", "2027-04-03 00:00", "2027-04-11 00:00")]
+    [TestCase("every 5 months on the 1st and 20th", "America/Asuncion", "2017-09-30T17:00Z", "2017-10-01 01:00", "2017-10-20 00:00", "2018-03-01 00:00")]
+    // Only minutes before the change
+    [TestCase("every 2 weeks on weekdays", "Africa/Cairo", "2027-04-29T21:59:59Z", "2027-04-30 01:00", "2027-05-10 00:00")]
+    // The clocks read 1:10am, so 0:00 and 0:30 have passed
+    [TestCase("every 2 weeks on friday at minutes 0,30", "Africa/Cairo", "2027-04-29T22:10Z", "2027-05-07 00:00", "2027-05-07 00:30", "2027-05-21 00:00")]
+    [TestCase("every 2 weeks at hours 2,9 on sunday at minutes 0,30", "America/New_York", "2027-03-14T07:10Z", "2027-03-14 09:00", "2027-03-14 09:30", "2027-03-28 02:00")]
+    public void FirstRunOnASkippedMidnight_HasNoEarlierRuns(string phrase, string zone, string now, params string[] expected)
+    {
+        var moment = Instant.FromDateTimeOffset(DateTimeOffset.Parse(now));
+        var trigger = QuartzConverting.AcceptTrigger(phrase, zone, moment);
+
+        Assert.That(
+            QuartzConverting.LocalRuns(trigger, zone, expected.Length).Select(run => run.ToString("yyyy-MM-dd HH:mm", null)),
+            Is.EqualTo(expected));
+        Assert.That(QuartzConverting.Runs(QuartzConverting.AcceptTrigger(phrase, zone, moment)).First(), Is.GreaterThan(moment));
+    }
+
+    /// <summary>February 29 in every counted year that has one, across 2100, which is not a leap year</summary>
+    [TestCase("every 2 years on february 29", 2028, 2)]
+    [TestCase("every 3 years on february 29", 2028, 3)]
+    [TestCase("every 4 years on february 29 at 9am", 2028, 4)]
+    [TestCase("every 24 months on february 29", 2028, 2)]
+    [TestCase("every 50 years on february 29", 2028, 50)]
+    [TestCase("every 4 years between the 29th and 31st in february", 2028, 4)]
+    public void February29_RunsInTheCountedLeapYears(string phrase, int first, int interval)
+    {
+        var expected = Enumerable.Range(0, 2000 / interval).Select(count => first + count * interval).Where(DateTime.IsLeapYear).Take(40).ToList();
+        var runs = QuartzConverting.LocalRuns(QuartzConverting.AcceptTrigger(phrase, "America/New_York"), "America/New_York", expected.Count);
+
+        Assert.That(runs.Select(run => run.Date), Is.EqualTo(expected.Select(year => new LocalDate(year, 2, 29))));
+        Assert.That(expected[^1], Is.GreaterThan(2100));
+    }
+
+    /// <summary>Whatever the phrase leaves open, every start must work, because callers of ToQuartzSchedule choose it</summary>
+    [Test]
+    public void SeveralYears_WriteTheirMonthIntoTheRule(
+        [Values("every 2 years on the 31st", "every 2 years on the 30th", "every 24 months on 5th monday", "every 36 months on the 15th", "every 2 years at 9am")] string phrase)
+    {
+        var schedule = QuartzConverting.Accept(phrase).Value;
+        for (var month = 1; month <= 12; month++)
+        {
+            var trigger = (IOperableTrigger)TriggerBuilder.Create().WithSchedule(schedule)
+                .StartAt(new DateTimeOffset(2027, month, 3, 0, 0, 0, TimeSpan.Zero)).Build();
+
+            Assert.That(((IRecurrenceTrigger)trigger).RecurrenceRule, Does.Contain("FREQ=YEARLY").And.Contain("BYMONTH=1;"));
+            Assert.That(QuartzConverting.LocalRuns(trigger, "UTC", 10).Select(run => run.Month), Is.All.EqualTo(1));
+        }
+    }
+
     [Test]
     public void YearsWithoutAMonth_StartedOnFebruary29_KeepRunning()
     {
@@ -151,8 +216,9 @@ public class QuartzUnevenIntervalTests
             Is.EqualTo(expected));
     }
 
-    [TestCase("every 2 years on february 29", "Quartz", "february 29")]
-    [TestCase("every 24 months on february 29", "Quartz", "february 29")]
+    [TestCase("every 75 years on february 29", "Quartz", "only once")]
+    [TestCase("every 24 months on last day", "which month")]
+    [TestCase("every 2 years on last friday", "which month")]
     [TestCase("every 5 months on april 10", "every 5 months", "in april")]
     [TestCase("every 45 minutes in year 2027", "Quartz", "in year 2027", "every 45 minutes between 0 and 59 of each hour in year 2027")]
     [TestCase("every 45 minutes on monday", "Quartz", "on monday", "every 45 minutes between 0 and 59 of each hour on monday")]
@@ -195,6 +261,10 @@ public class QuartzUnevenIntervalTests
 
     [TestCase("every 5 months on 31", "There is no 31st in February, April, June, September and November. Those runs are skipped.")]
     [TestCase("every 5 months on 31 in year 2027", "There is no 31st in June and November. Those runs are skipped.")]
+    [TestCase("every 2 years on february 29", "There is no 29th in February, except in leap years. Those runs are skipped.")]
+    [TestCase("every 50 years on february 29", "There is no 29th in February, except in leap years. Those runs are skipped.")]
+    [TestCase("every 2 years on the 20th,29th in february", "There is no 29th in February in the years this runs. Those runs are skipped.")]
+    [TestCase("every 4 years on the 20th,29th in february", "There is no 29th in February in the years this runs. Those runs are skipped.")]
     [TestCase("every 5 months on 5th friday", "Not every month has a 5th Friday. Months without one are skipped.")]
     [TestCase("every 2 years on the 30th in february,march", "There is no 30th in February. Those runs are skipped.")]
     [TestCase("every 5 months on weekday nearest the 31st", "There is no 31st in February, April, June, September and November. Those runs happen on the last weekday of the month instead.")]
@@ -206,9 +276,20 @@ public class QuartzUnevenIntervalTests
     }
 
     [TestCase("every 24 months on 31")]
+    [TestCase("every 4 years on february 29")]
+    [TestCase("every 8 years on february 29")]
     [TestCase("every 5 months on the 28th")]
     [TestCase("every 2 years on march 31")]
     [TestCase("every 5 months at 9am")]
     public void DatesThatAlwaysOccur_GiveNoWarning(string phrase) =>
         Assert.That(((ParseResult<TriggerBuilder<IJob>>.Success)QuartzConverting.ConvertToTrigger(phrase)).Warnings, Is.Empty);
+
+    /// <summary>Converted in 2028, the 20th is in a leap year, and so is every 4th year after it</summary>
+    [Test]
+    public void EveryCountedYearHasTheDate_GivesNoWarning()
+    {
+        var result = QuartzConverting.ConvertToTrigger("every 4 years on the 20th,29th in february", now: Instant.FromUtc(2028, 1, 5, 12, 0));
+
+        Assert.That(((ParseResult<TriggerBuilder<IJob>>.Success)result).Warnings, Is.Empty);
+    }
 }

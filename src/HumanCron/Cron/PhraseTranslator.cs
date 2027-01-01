@@ -17,15 +17,12 @@ namespace HumanCron.Cron;
 /// <param name="dialect">What the scheduler's cron text can say</param>
 /// <param name="translate">
 /// Turns the parsed phrase into the result. It must check the floor, when there is one, against the schedule that runs.
-/// </param>
-/// <param name="checksPhrase">
-/// Whether a phrase in strict mode must also pass the floor by its wording, which can be stricter than the real gap
+/// Nothing else checks it.
 /// </param>
 internal sealed class PhraseTranslator<T>(
     IScheduleParser parser,
     CronDialect dialect,
-    Func<ScheduleSpec, SuggestionTarget, MinIntervalFloor?, ParseResult<T>> translate,
-    bool checksPhrase = true)
+    Func<ScheduleSpec, SuggestionTarget, MinIntervalFloor?, ParseResult<T>> translate)
 {
     public ParseResult<T> Translate(string phrase, ScheduleParserOptions options)
     {
@@ -62,7 +59,7 @@ internal sealed class PhraseTranslator<T>(
     private ParseResult<T> Translate(string phrase, ScheduleParserOptions options, SuggestionTarget target)
     {
         var floor = options.MinInterval is { } minInterval ? new MinIntervalFloor(minInterval, phrase) : null;
-        var parseResult = parser.Parse(phrase, checksPhrase ? options : options with { MinInterval = null }, target);
+        var parseResult = parser.Parse(phrase, options, target);
         if (parseResult is not ParseResult<ScheduleSpec>.Success parsed)
         {
             var error = (ParseResult<ScheduleSpec>.Error)parseResult;

@@ -35,7 +35,10 @@ internal interface IScheduleParser
     /// Parse natural language text (e.g., "1d at 2pm") into ScheduleSpec
     /// </summary>
     /// <param name="naturalLanguage">Natural language schedule description (e.g., "30m", "1d at 2pm")</param>
-    /// <param name="options">Parser options including timezone</param>
+    /// <param name="options">
+    /// The timezone and the mode. The parser does not check <see cref="ScheduleParserOptions.MinInterval"/>, because it does not
+    /// know what will run. Every converter must check it.
+    /// </param>
     /// <param name="target">Where the phrase will run, so that errors suggest only what works there. Null when that is not known.</param>
     /// <returns>Success with ScheduleSpec if parsing succeeded, Error with message if parsing failed</returns>
     ParseResult<ScheduleSpec> Parse(string naturalLanguage, ScheduleParserOptions options, SuggestionTarget? target = null);

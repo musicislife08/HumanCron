@@ -61,6 +61,12 @@ internal sealed record RandomPhrase(
     /// <summary>Whether cron can say a schedule of days or longer</summary>
     private bool IsCron => Interval == 1 || (Unit == "months" && Interval == 3);
 
+    /// <summary>
+    /// Whether the trigger counts from its own start, in local time. In the hour that the clocks repeat, Quartz takes the
+    /// first of both, so the run at the start can carry a time up to an hour before it.
+    /// </summary>
+    public bool CountsFromTheTrigger => !IsShort && !IsCron && NamesOnlyTheInterval;
+
     private bool NamesOnlyTheInterval => Weekdays.Count == 0 && Day is null && Month is null && Hours.Count == 0 && Year is null;
 
     public static RandomPhrase Create(Random random)
@@ -88,7 +94,12 @@ internal sealed record RandomPhrase(
         int? day = unit is "months" or "years" && (interval is 1 or 3 || unit == "years" || random.Next(4) > 0)
             ? random.Next(5) == 0 ? -1 : random.Next(1, 32)
             : null;
-        int? month = unit == "years" ? random.GetItems([1, 3, 5, 7, 8, 10, 12], 1)[0] : unit != "months" && random.Next(6) == 0 ? random.Next(1, 13) : null;
+        int? month = unit == "years" ? random.Next(3) == 0 ? 2 : random.Next(1, 13) : unit != "months" && random.Next(6) == 0 ? random.Next(1, 13) : null;
+        if (month is { } named && day > 0)
+        {
+            day = Math.Min(day.Value, DateTime.DaysInMonth(2028, named));
+        }
+
         int? year = unit is "days" or "weeks" && random.Next(6) == 0 ? random.Next(2027, 2029) : null;
         return new RandomPhrase(interval, unit, weekdays, day, month, hours, minute, year);
     }
@@ -106,7 +117,7 @@ internal sealed record RandomPhrase(
         var length = Unit == "minutes" ? NodaTime.Duration.FromMinutes(Interval) : NodaTime.Duration.FromHours(Interval);
         if (IsEven(Interval, Unit))
         {
-            // On the clock: 0, 5 and 10 past, or midnight, 2am and 4am. Zones here differ by whole hours.
+            // On the clock: 0, 5 and 10 past, or midnight, 2am and 4am
             if (Unit == "minutes")
             {
                 for (var run = Instant.FromUnixTimeSeconds((now.ToUnixTimeSeconds() + 59) / 60 * 60); run <= end; run += NodaTime.Duration.FromMinutes(1))
@@ -120,10 +131,12 @@ internal sealed record RandomPhrase(
                 yield break;
             }
 
-            // An hour that the clocks skip runs right after the change, like the time of a day
+            // An hour that the clocks skip runs right after the change, like the time of a day. One that they repeat runs twice.
             for (var hour = now.InZone(zone).Date.AtMidnight(); zone.AtLeniently(hour).ToInstant() <= end; hour = hour.PlusHours(Interval))
             {
-                if (zone.AtLeniently(hour).ToInstant() is var run && run >= now)
+                var clock = zone.MapLocal(hour);
+                Instant[] runs = clock.Count == 2 ? [clock.First().ToInstant(), clock.Last().ToInstant()] : [zone.AtLeniently(hour).ToInstant()];
+                foreach (var run in runs.Where(run => run >= now && run <= end))
                 {
                     yield return run;
                 }
@@ -171,7 +184,10 @@ internal sealed record RandomPhrase(
 
                 // A time that the clocks skip: Quartz cron runs right after the change, a recurrence rule an hour late
                 var run = clock.Count == 0 && IsCron ? clock.EarlyInterval.End : zone.AtLeniently(date + time).ToInstant();
-                if (run < now || (run == now && !NamesOnlyTheInterval) ||
+
+                // Once the clocks have changed, a time that they skipped has passed
+                var isStart = CountsFromTheTrigger && date == local.Date;
+                if ((run < now && !isStart) || (clock.Count == 0 && clock.EarlyInterval.End <= now) || (run == now && !NamesOnlyTheInterval) ||
                     (start is null && Interval > 1 && Weekdays.Count == 0 && Day is null && clock.Count == 0))
                 {
                     continue;

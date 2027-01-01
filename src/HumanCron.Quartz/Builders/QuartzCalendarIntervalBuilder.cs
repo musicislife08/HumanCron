@@ -1,7 +1,6 @@
 using HumanCron.Cron;
 using HumanCron.Models.Internal;
 using HumanCron.Utilities;
-using HumanCron.Validation;
 using Quartz;
 using System;
 using NaturalIntervalUnit = HumanCron.Models.Internal.IntervalUnit;
@@ -19,12 +18,23 @@ internal static class QuartzCalendarIntervalBuilder
     /// What a calendar interval cannot do, or null when <see cref="Build"/> can build it. It has no days, hours or end.
     /// </summary>
     public static CompileRefusal? FindProblem(ScheduleSpec spec) =>
-        TightestGapCalculator.IsPlainInterval(spec)
+        spec with { TimeOfDay = null } == new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone }
             ? null
             : IntervalAdvice.RefuseCombination(
                 spec,
                 $"Quartz can run something {PhraseWriter.Interval(spec)}, but not together with " +
                 $"{(PhraseWriter.Limits(spec) is { } limits ? $"\"{limits}\"" : "chosen seconds")}.");
+
+    /// <summary>
+    /// The gap between two runs, which is always the interval itself
+    /// </summary>
+    public static TimeSpan Gap(ScheduleSpec spec) => spec.Interval * spec.Unit switch
+    {
+        NaturalIntervalUnit.Seconds => TimeSpan.FromSeconds(1),
+        NaturalIntervalUnit.Minutes => TimeSpan.FromMinutes(1),
+        NaturalIntervalUnit.Hours => TimeSpan.FromHours(1),
+        _ => throw new InvalidOperationException($"{spec.Unit} use a recurrence rule.")
+    };
 
     public static CalendarIntervalScheduleBuilder Build(ScheduleSpec spec) => CalendarIntervalScheduleBuilder.Create()
         .WithInterval(spec.Interval, spec.Unit switch

@@ -31,7 +31,7 @@ public class QuartzResultTests
             new ParseWarning(
                 ParseWarningKind.StartTimeRequired,
                 "This schedule starts counting on January 8, 2027 at 5pm (America/New_York), and it cannot hold that start time itself. " +
-                "CreateTriggerBuilder creates a trigger that starts then. Otherwise, set the start time of your trigger.")
+                "Without that start time it can run on other dates, or fail. CreateTriggerBuilder creates a trigger that starts then. Otherwise, set the start time of your trigger.")
         }));
     }
 
