@@ -113,9 +113,18 @@ public class CronToTextZoneTests
 
         var faults = texts.AsParallel().Select(cron =>
         {
-            if (Hangfire(cron, "UTC", reader) is not ParseResult<string>.Success(var phrase))
+            var text = Hangfire(cron, "UTC", reader);
+            if (text is not ParseResult<string>.Success(var phrase))
             {
-                return null;
+                // Without a phrase, the sentence is in the time of the job and says so
+                var message = ((ParseResult<string>.Error)text).Message;
+                var schedule = ((ParseResult<CronSchedule>.Success)CronReader.Read(cron, CronDialect.Hangfire)).Value;
+                const string lead = "In the time of UTC, it runs ";
+                var said = message.Contains(lead) ? SentenceRuns.Read(message[(message.IndexOf(lead, StringComparison.Ordinal) + lead.Length)..^1]) : null;
+                return said is not null && said.Dates.SequenceEqual(schedule.SampleDates()) && said.Times.SequenceEqual(
+                    from hour in schedule.Hours.Values(0, 23) from minute in schedule.Minutes.Values(0, 59) from second in schedule.Seconds.Values(0, 59) select new TimeOnly(hour, minute, second))
+                    ? null
+                    : $"{cron}: {message}";
             }
 
             Interlocked.Increment(ref accepted);

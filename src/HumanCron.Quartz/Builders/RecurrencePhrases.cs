@@ -66,7 +66,7 @@ internal static class RecurrencePhrases
     /// "Saturday and Sunday" when a counted week starts on Saturday
     /// </summary>
     public static CronSchedule InOrder(CronSchedule fitting, QuartzRecurrence recurrence) => fitting.Day is DaysOfWeek weekdays
-        ? fitting with { Day = new DaysOfWeek(weekdays.Days.OrderBy(day => ((int)day - (int)recurrence.WeekStart + 7) % 7).ToList()) }
+        ? fitting with { Day = weekdays.InOrderFrom(recurrence.WeekStart) }
         : fitting;
 
     private static DaysOfMonth On(int day) => new(new ValueList([day]));

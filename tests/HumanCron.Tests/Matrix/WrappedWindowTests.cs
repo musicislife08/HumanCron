@@ -107,6 +107,18 @@ public class WrappedWindowTests
         Does.Contain("It would run every 30 minutes from 12am to 5:30am and from 10pm to 11:30pm, every 10 days."));
 
     /// <summary>
+    /// Both modes name the days of one weekend in their order
+    /// </summary>
+    [TestCase("every 2 weeks on weekends between 10pm and 6am", "every 2 weeks on Saturday and Sunday.")]
+    [TestCase("every 2 weeks on friday-monday between 10pm and 6am", "every 2 weeks on Friday, Saturday, Sunday and Monday.")]
+    [TestCase("every 2 weeks on sunday,wednesday between 10pm and 6am", "every 2 weeks on Sunday and Wednesday.")]
+    public void CountedRow_IsNamedInItsOrder(string phrase, string days)
+    {
+        Assert.That(Refuse(phrase, "Quartz"), Does.Contain(days));
+        Assert.That(QuartzConverting.Accept(phrase, mode: TranslationMode.Relaxed).Warnings[0].Message, Does.Contain(days));
+    }
+
+    /// <summary>
     /// Nothing else helps here: another window would end sooner
     /// </summary>
     [Test]

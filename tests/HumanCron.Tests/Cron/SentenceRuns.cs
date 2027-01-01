@@ -26,8 +26,12 @@ internal sealed partial record SentenceRuns(IReadOnlyList<DateOnly> Dates, IRead
     /// </summary>
     /// <param name="sentence">The words</param>
     /// <param name="first">The date of the first run</param>
-    public static SentenceRuns ReadCounted(string sentence, DateOnly first)
+    /// <param name="weekStart">
+    /// The day on which the sentence says that weeks start. Otherwise it is the first weekday it names, because those of one week are named in order.
+    /// </param>
+    public static SentenceRuns ReadCounted(string sentence, DateOnly first, DayOfWeek? weekStart = null)
     {
+        weekStart ??= Regex.Match(sentence, "(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day") is { Success: true } named ? Enum.Parse<DayOfWeek>(named.Value) : DayOfWeek.Sunday;
         var start = Regex.Match(sentence, "^(?<times>.*, )?every (?<count>[0-9]+ )?(?<unit>day|week|month|year)s?");
         var count = start.Groups["count"].Success ? int.Parse(start.Groups["count"].Value) : 1;
         var unit = start.Groups["unit"].Value;
@@ -43,12 +47,12 @@ internal sealed partial record SentenceRuns(IReadOnlyList<DateOnly> Dates, IRead
         bool Counts(DateOnly date) => unit switch
         {
             "day" => (date.DayNumber - first.DayNumber) % count == 0,
-            "week" => (Sunday(date) - Sunday(first)) / 7 % count == 0,
+            "week" => (StartOfWeek(date) - StartOfWeek(first)) / 7 % count == 0,
             "month" => ((date.Year - first.Year) * 12 + date.Month - first.Month) % count == 0,
             _ => (date.Year - first.Year) % count == 0
         };
 
-        static int Sunday(DateOnly date) => date.DayNumber - (int)date.DayOfWeek;
+        int StartOfWeek(DateOnly date) => date.DayNumber - (date.DayOfWeek - weekStart.Value + 7) % 7;
     }
 
     public static SentenceRuns Read(string sentence, int firstYear = 2000)

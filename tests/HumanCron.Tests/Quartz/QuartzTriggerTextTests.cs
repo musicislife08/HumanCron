@@ -5,6 +5,7 @@ using HumanCron.Tests.Matrix;
 using NodaTime;
 using Quartz;
 using Quartz.Extensibility;
+using System.Text.RegularExpressions;
 
 namespace HumanCron.Tests.Quartz;
 
@@ -12,7 +13,7 @@ namespace HumanCron.Tests.Quartz;
 /// What a Quartz trigger does, as a phrase. What the phrase cannot say must be in a warning or an error.
 /// </summary>
 [TestFixture]
-public class QuartzTriggerTextTests
+public partial class QuartzTriggerTextTests
 {
     private const string NewYork = "America/New_York";
 
@@ -337,41 +338,93 @@ public class QuartzTriggerTextTests
         Assert.That(Refuse(Trigger(Rule("FREQ=YEARLY;INTERVAL=10;BYHOUR=9", zone), "2028-02-29T12:00:00Z")), Does.Contain("in a way that no HumanCron phrase says"));
 
     /// <summary>
-    /// What an error says about a rule that counts, against the runs of its trigger
+    /// What an error says about a rule that counts, against the runs of its trigger. Times without a zone are those of the reader, so a sentence in any other
+    /// time must name its zone.
     /// </summary>
-    [Test]
-    public void SentenceAboutARule_IsTrue()
+    [TestCase("UTC", null)]
+    [TestCase(NewYork, null)]
+    [TestCase(NewYork, "UTC")]
+    [TestCase(NewYork, "Asia/Tokyo")]
+    [TestCase("America/Phoenix", "UTC")]
+    [TestCase("Asia/Kolkata", "America/Phoenix")]
+    public void SentenceAboutARule_IsTrue(string zone, string? reader)
     {
         string[] counts = ["DAILY;INTERVAL=2", "DAILY;INTERVAL=3", "WEEKLY;INTERVAL=2", "WEEKLY;INTERVAL=3", "MONTHLY;INTERVAL=2", "MONTHLY;INTERVAL=5", "YEARLY;INTERVAL=2", "YEARLY;INTERVAL=3"];
         string[] months = ["", ";BYMONTH=3", ";BYMONTH=1,2,7"];
         string[] days =
         [
             "", ";BYMONTHDAY=15", ";BYMONTHDAY=31", ";BYMONTHDAY=1,15", ";BYMONTHDAY=-1", ";BYMONTHDAY=-3", ";BYMONTHDAY=15,-1", ";BYDAY=MO", ";BYDAY=MO,WE,FR",
-            ";BYDAY=MO,TU,WE,TH,FR", ";BYDAY=3FR", ";BYDAY=-1MO", ";BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO", ";BYMONTHDAY=10,11,12,13,14;BYDAY=SA,SU"
+            ";BYDAY=MO,TU,WE,TH,FR", ";BYDAY=3FR", ";BYDAY=-1MO", ";BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO", ";BYMONTHDAY=10,11,12,13,14;BYDAY=SA,SU",
+            ";BYDAY=SA,SU", ";WKST=SU;BYDAY=SA,SU", ";BYDAY=SU,WE", ";WKST=SU;BYDAY=FR,SA,SU,MO", ";WKST=WE;BYDAY=TU,TH"
         ];
         string[] times = [";BYHOUR=9;BYMINUTE=0;BYSECOND=0", ";BYHOUR=9,17;BYMINUTE=30;BYSECOND=0", ";BYHOUR=9;BYMINUTE=0;BYSECOND=30", ";BYHOUR=0,1,2,3,4,5,6,22,23;BYMINUTE=0;BYSECOND=0"];
+        var timeZone = DateTimeZoneProviders.Tzdb[zone];
+        var readerZone = reader is null ? null : DateTimeZoneProviders.Tzdb[reader];
         var checkedSentences = 0;
+        // From the end of 2037 on, .NET moves the clocks of New York by mistake, and Quartz with them
+        var comparedUntil = Instant.FromUtc(zone == NewYork ? 2036 : 2050, 1, 1, 0, 0);
 
-        var faults = (from count in counts from month in months from day in days from time in times select $"FREQ={count}{month}{day}{time}").AsParallel().Select(rule =>
+        var faults = (from count in counts
+            from month in months
+            from day in days
+            from time in times
+            where zone != NewYork || !time.Contains("0,1,2,3") // New York skips 2am once a year
+            select $"FREQ={count}{month}{day}{time}").AsParallel().Select(rule =>
         {
-            var trigger = Trigger(Rule(rule), "2027-01-01T00:00:00Z");
-            if (QuartzConverting.Converter().ToNaturalLanguage(trigger) is not ParseResult<string>.Error error ||
-                System.Text.RegularExpressions.Regex.Match(error.Message, @"It runs (.+?)\. (?:The next run is on|No run is left)") is not { Success: true } sentence)
+            var trigger = Trigger(Rule(rule, zone), "2027-01-06T00:00:00Z");
+            if (QuartzConverting.Converter().ToNaturalLanguage(trigger, readerZone) is not ParseResult<string>.Error error ||
+                RunsInASentence().Match(error.Message) is not { Success: true } sentence)
             {
                 return null;
             }
 
             Interlocked.Increment(ref checkedSentences);
-            var runs = QuartzConverting.Runs((IOperableTrigger)trigger).Take(40).Select(run => run.InUtc().LocalDateTime).Where(run => run.Year < 2050).ToList();
-            var said = HumanCron.Tests.Cron.SentenceRuns.ReadCounted(sentence.Groups[1].Value, runs[0].Date.ToDateOnly());
-            var expected = said.Dates.SelectMany(date => said.Times.Select(at => LocalDate.FromDateOnly(date) + LocalTime.FromTimeOnly(at))).Where(run => run >= runs[0] && run.Year < 2050).Take(40);
-            return expected.SequenceEqual(runs) ? null : $"{rule}: {sentence.Value}";
+            var saidZone = sentence.Groups["zone"].Success ? DateTimeZoneProviders.Tzdb[sentence.Groups["zone"].Value] : readerZone ?? timeZone;
+            var moments = QuartzConverting.Runs((IOperableTrigger)trigger).Take(40).Where(run => run < comparedUntil).ToList();
+            var runs = moments.Select(run => run.InZone(saidZone).LocalDateTime).ToList();
+            if (runs.Count == 0)
+            {
+                // The first run is after the clocks of New York stop being right. The other zones check these rules.
+                Interlocked.Decrement(ref checkedSentences);
+                return null;
+            }
+
+            DayOfWeek? weekStart = sentence.Groups["week"].Success ? Enum.Parse<DayOfWeek>(sentence.Groups["week"].Value) : null;
+            var said = HumanCron.Tests.Cron.SentenceRuns.ReadCounted(sentence.Groups["runs"].Value, runs[0].Date.ToDateOnly(), weekStart);
+            var expected = said.Dates.SelectMany(date => said.Times.Select(at => LocalDate.FromDateOnly(date) + LocalTime.FromTimeOnly(at)))
+                .Where(run => run >= runs[0]).Take(runs.Count);
+
+            return !expected.SequenceEqual(runs) ? $"{rule}: {error.Message}"
+                : !error.Message.Contains($"({(readerZone ?? timeZone).Id})") ? $"{rule}: the next run is not in the time of the reader: {error.Message}"
+                : null;
         }).OfType<string>().ToList();
 
         TestContext.Out.WriteLine($"{checkedSentences} sentences");
         Assert.That(faults, Is.Empty);
         Assert.That(checkedSentences, Is.GreaterThan(200));
     }
+
+    [GeneratedRegex(@"(?:In the time of (?<zone>\S+), it runs|It runs) (?<runs>.+?)(?:, and its weeks start on (?<week>\w+))?\. (?:The next run is on|No run is left)")]
+    private static partial Regex RunsInASentence();
+
+    [TestCase("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SA,SU;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 2 weeks on Sunday and Saturday at 9am, and its weeks start on Sunday. The next run is on January 9, 2027 at 2pm (UTC).")]
+    [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,WE;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 2 weeks on Wednesday and Sunday at 9am, and its weeks start on Monday. The next run is on January 6, 2027 at 2pm (UTC).")]
+    [TestCase("FREQ=YEARLY;INTERVAL=97;BYMONTH=2;BYMONTHDAY=29;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 97 years on February 29 at 9am, where that day exists. The next run is on February 29, 2028 at 2pm (UTC).")]
+    [TestCase("FREQ=YEARLY;INTERVAL=75;BYMONTH=2;BYMONTHDAY=29;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 75 years on February 29 at 9am, where that day exists. The next run is on February 29, 2028 at 2pm (UTC).")]
+    public void Reader_IsToldInWhichTimeTheSentenceIs(string rule, string sentence)
+    {
+        var message = Refuse(Trigger(Rule(rule, NewYork), rule.Contains("=29") ? "2028-01-05T12:00:00Z" : "2027-01-05T12:00:00Z"), "UTC");
+
+        Assert.That(message, Is.EqualTo($"No HumanCron phrase says exactly when this runs in the time of UTC. In the time of America/New_York, it runs {sentence}"));
+    }
+
+    /// <summary>
+    /// A second run within the years that Quartz plans ahead is enough for a phrase, which is then in the time of the reader
+    /// </summary>
+    [Test]
+    public void Reader_GetsAPhraseForARuleThatRunsTwice() => Assert.That(
+        Accept(Trigger(Rule("FREQ=YEARLY;INTERVAL=95;BYMONTH=2;BYMONTHDAY=10;BYHOUR=9;BYMINUTE=0;BYSECOND=0", NewYork), "2027-01-05T12:00:00Z"), "UTC").Value,
+        Is.EqualTo("every 95 years on february 10th at 2pm"));
 
     [Test]
     public void OtherTriggers_AreRefused()

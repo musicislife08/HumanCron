@@ -192,6 +192,14 @@ internal sealed class QuartzExplainer(IClock clock)
         var (forReader, first) = (recurrence, runs[0]);
         var now = clock.GetCurrentInstant();
         var nextRun = hasStart ? $" {DescribeNextRun(trigger, reader ?? zone)}" : "";
+        var readsElsewhere = reader is not null && reader.Id != zone.Id;
+
+        // A sentence is in the time of the trigger. A reader somewhere else has to be told that.
+        ParseResult<string> RefuseWith(string sentence) => Refuse(
+            (readsElsewhere
+                ? $"No HumanCron phrase says exactly when this runs in the time of {reader!.Id}. In the time of {zone.Id}, it runs "
+                : "No HumanCron phrase says exactly this schedule. It runs ") + $"{sentence}.{nextRun}");
+
         if (!splitsRow && reader is not null && reader.Id != zone.Id)
         {
             var difference = Duration.FromSeconds(ZoneDifference.InSeconds(zone, reader, now));
@@ -200,8 +208,7 @@ internal sealed class QuartzExplainer(IClock clock)
                 !((recurrence with { Fitting = recurrence.NamesStart ? moved : recurrence.Fitting }).WithWholeRows() is var counted && HasRuns(counted, movedRuns, ClockOf(trigger)!)) ||
                 RecurrencePhrases.Find(counted) is null)
             {
-                return Refuse(
-                    $"No HumanCron phrase says exactly when this runs in the time of {reader.Id}. In the time of {zone.Id}, it runs {RecurrencePhrases.Explain(recurrence, hasStart ? runs[0] : null)}.{nextRun}");
+                return RefuseWith(RecurrencePhrases.Explain(recurrence, hasStart ? runs[0] : null));
             }
 
             (forReader, timed, first) = (counted, moved, movedRuns[0]);
@@ -209,14 +216,12 @@ internal sealed class QuartzExplainer(IClock clock)
 
         if (splitsRow)
         {
-            return Refuse(
-                $"No HumanCron phrase says exactly this schedule. It runs {RecurrencePhrases.Explain(written, hasStart ? runs[0] : null)}, and its weeks start on " +
-                $"{written.WeekStart}.{nextRun}");
+            return RefuseWith($"{RecurrencePhrases.Explain(written, hasStart ? runs[0] : null)}, and its weeks start on {written.WeekStart}");
         }
 
         if (recurrence.RunsOnce(runs[0].Date) || RecurrencePhrases.Find(forReader) is not { } phrase)
         {
-            return Refuse($"No HumanCron phrase says exactly this schedule. It runs {RecurrencePhrases.Explain(recurrence, hasStart ? runs[0] : null)}.{nextRun}");
+            return RefuseWith(RecurrencePhrases.Explain(recurrence, hasStart ? runs[0] : null));
         }
 
         var textZone = reader ?? zone;

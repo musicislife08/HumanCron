@@ -34,9 +34,15 @@ internal static class WrappedWindow
 
         var runs = CompileRules.IsEven(spec)
             ? ScheduleDescription.Describe(schedule, namesMidnight: true)
-            : ScheduleDescription.DescribeEvery(schedule, spec.Interval, spec.Unit, namesDay: schedule.Day is not EveryDay, namesMidnight: true);
+            : ScheduleDescription.DescribeEvery(InCountedOrder(schedule, spec.Unit), spec.Interval, spec.Unit, namesDay: schedule.Day is not EveryDay, namesMidnight: true);
         return new CompileRefusal($"{problem} It would run {runs}.", "If that is fine, use", ListValues(spec, schedule) is { } listed ? [listed] : []);
     }
+
+    /// <summary>
+    /// "Saturday and Sunday" for a counted weekend, which is one weekend and not the two ends of a week
+    /// </summary>
+    private static CronSchedule InCountedOrder(CronSchedule schedule, IntervalUnit unit) =>
+        unit == IntervalUnit.Weeks && schedule.Day is DaysOfWeek weekdays ? schedule with { Day = weekdays.InOrderFrom(weekdays.StartOfWeekendRow()) } : schedule;
 
     /// <summary>
     /// Why the window does not mean what the phrase says, or null when it does

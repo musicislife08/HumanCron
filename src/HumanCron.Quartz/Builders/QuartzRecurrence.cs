@@ -66,14 +66,8 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
     /// </summary>
     public QuartzRecurrence WithWholeRows() => this with
     {
-        WeekStart = Unit == IntervalUnit.Weeks && Interval > 1 && Fitting.Day is DaysOfWeek weekdays ? StartOfRow(weekdays.Days) : DayOfWeek.Sunday
+        WeekStart = Unit == IntervalUnit.Weeks && Interval > 1 && Fitting.Day is DaysOfWeek weekdays ? weekdays.StartOfWeekendRow() : DayOfWeek.Sunday
     };
-
-    private static DayOfWeek StartOfRow(IReadOnlyList<DayOfWeek> days)
-    {
-        var starts = days.Where(day => !days.Contains((DayOfWeek)(((int)day + 6) % 7))).ToList();
-        return days.Contains(DayOfWeek.Saturday) && days.Contains(DayOfWeek.Sunday) && starts is [var start] ? start : DayOfWeek.Sunday;
-    }
 
     /// <summary>
     /// Whether it runs at other times when it starts at another time
