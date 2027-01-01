@@ -271,7 +271,8 @@ public class QuartzConversionTests
         {
             Interval = 2,
             Unit = IntervalUnit.Weeks,
-            DayOfWeek = DayOfWeek.Sunday
+            DayOfWeek = DayOfWeek.Sunday,
+            TimeZone = DateTimeZone.Utc // the start is compared in UTC
         };
 
         // Use a fixed reference time (Wednesday 2025-01-15 10:00 UTC)
@@ -321,7 +322,8 @@ public class QuartzConversionTests
         {
             Interval = 5,
             Unit = IntervalUnit.Months,
-            DayOfMonth = 15
+            DayOfMonth = 15,
+            TimeZone = DateTimeZone.Utc // the start is compared in UTC
         };
 
         // Reference time: Jan 10, 2025
