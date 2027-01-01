@@ -3,11 +3,11 @@ using NodaTime.TimeZones;
 using System;
 using System.Diagnostics.CodeAnalysis;
 
-namespace HumanCron.Quartz.Helpers;
+namespace HumanCron.Utilities;
 
 /// <summary>
 /// Helper to convert between NodaTime DateTimeZone and BCL TimeZoneInfo
-/// Required for Quartz.NET interop which uses TimeZoneInfo
+/// Required for schedulers that store a TimeZoneInfo with a job, such as Quartz.NET and Hangfire
 /// Uses NodaTime's built-in BclDateTimeZone for conversion
 /// </summary>
 internal static class TimeZoneConverter

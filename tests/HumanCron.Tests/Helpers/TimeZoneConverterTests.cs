@@ -1,4 +1,4 @@
-using HumanCron.Quartz.Helpers;
+using HumanCron.Utilities;
 using NodaTime;
 using NodaTime.TimeZones;
 

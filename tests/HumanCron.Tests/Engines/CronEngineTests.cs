@@ -16,6 +16,10 @@ public class CronEngineTests
         Is.EqualTo(new[] { new LocalDateTime(2027, 1, 31, 9, 0), new LocalDateTime(2027, 2, 28, 9, 0) }));
 
     [Test]
+    public void Hangfire_RunsSixFields() => Assert.That(new HangfireEngine().Next("30 0 9 * * *", Utc, From, 2),
+        Is.EqualTo(new[] { new LocalDateTime(2027, 1, 6, 9, 0, 30), new LocalDateTime(2027, 1, 7, 9, 0, 30) }));
+
+    [Test]
     public void NCrontab_RunsSixFields() => Assert.That(new NCrontabEngine().Next("0 0 9 * * *", Utc, From, 2),
         Is.EqualTo(new[] { new LocalDateTime(2027, 1, 6, 9, 0), new LocalDateTime(2027, 1, 7, 9, 0) }));
 

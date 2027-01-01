@@ -1,27 +1,26 @@
-using System;
-using System.Linq.Expressions;
-using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using Hangfire;
 using HumanCron.Builders;
-using HumanCron.Cron;
 using HumanCron.Models;
-using HumanCron.Models.Internal;
-using HumanCron.Parsing;
-using NodaTime;
-using NaturalIntervalUnit = HumanCron.Models.Internal.IntervalUnit;
+using System;
+using System.Linq.Expressions;
+using System.Threading.Tasks;
 
 namespace HumanCron.Hangfire.Extensions;
 
 /// <summary>
 /// Extension methods for ScheduleBuilder to support Hangfire recurring job scheduling
 /// </summary>
+/// <remarks>
+/// The job is saved with the time zone it runs in, and the times are saved as written. The zone is, in order: the one
+/// set with InTimeZone, InUtc or InLocalTime, the zone in the options, UTC. The zone of the server is used only after
+/// InLocalTime.
+///
+/// These methods cannot give warnings, such as for months without a 31st. They are always strict and throw when
+/// Hangfire cannot run exactly this schedule. For warnings or relaxed mode, convert a phrase with
+/// <see cref="IHangfireCronConverter"/>.
+/// </remarks>
 public static class ScheduleBuilderExtensions
 {
-    // Cache system default timezone to avoid repeated lookups
-    private static readonly DateTimeZone SystemDefaultTimezone =
-        DateTimeZoneProviders.Tzdb.GetSystemDefault();
-
     /// <param name="builder">The ScheduleBuilder instance</param>
     extension(ScheduleBuilder builder)
     {
@@ -30,16 +29,17 @@ public static class ScheduleBuilderExtensions
         /// </summary>
         /// <param name="jobId">The unique job identifier</param>
         /// <param name="methodCall">The method to execute</param>
-        /// <param name="options">Optional recurring job options</param>
+        /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+        /// <exception cref="InvalidOperationException">
+        /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+        /// </exception>
         /// <example>
         /// <code>
-        /// new ScheduleBuilder()
-        ///     .Every(30).Seconds()
+        /// Schedule.Every(30).Seconds()
         ///     .AddOrUpdateHangfireJob("my-job-id", () => DoWork());
         ///
-        /// new ScheduleBuilder()
-        ///     .Every(1).Day()
-        ///     .At(14, 0)
+        /// Schedule.Every(1).Day().AtHour(14)
+        ///     .InTimeZone(DateTimeZoneProviders.Tzdb["America/New_York"])
         ///     .AddOrUpdateHangfireJob("daily-job", () => DailyTask());
         /// </code>
         /// </example>
@@ -51,9 +51,8 @@ public static class ScheduleBuilderExtensions
             ArgumentNullException.ThrowIfNull(jobId);
             ArgumentNullException.ThrowIfNull(methodCall);
 
-            var cronExpression = builder.ToNCrontabExpression();
-            options ??= new RecurringJobOptions();
-            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+            var cronExpression = builder.ToHangfireCronExpression();
+            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(builder, options));
         }
 
         /// <summary>
@@ -62,7 +61,10 @@ public static class ScheduleBuilderExtensions
         /// <typeparam name="T">The type containing the method to execute</typeparam>
         /// <param name="jobId">The unique job identifier</param>
         /// <param name="methodCall">The method to execute</param>
-        /// <param name="options">Optional recurring job options</param>
+        /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+        /// <exception cref="InvalidOperationException">
+        /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+        /// </exception>
         public void AddOrUpdateHangfireJob<T>(
             string jobId,
             Expression<Action<T>> methodCall,
@@ -71,9 +73,8 @@ public static class ScheduleBuilderExtensions
             ArgumentNullException.ThrowIfNull(jobId);
             ArgumentNullException.ThrowIfNull(methodCall);
 
-            var cronExpression = builder.ToNCrontabExpression();
-            options ??= new RecurringJobOptions();
-            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+            var cronExpression = builder.ToHangfireCronExpression();
+            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(builder, options));
         }
 
         /// <summary>
@@ -81,7 +82,10 @@ public static class ScheduleBuilderExtensions
         /// </summary>
         /// <param name="jobId">The unique job identifier</param>
         /// <param name="methodCall">The async method to execute</param>
-        /// <param name="options">Optional recurring job options</param>
+        /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+        /// <exception cref="InvalidOperationException">
+        /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+        /// </exception>
         public void AddOrUpdateHangfireJob(
             string jobId,
             Expression<Func<Task>> methodCall,
@@ -90,9 +94,8 @@ public static class ScheduleBuilderExtensions
             ArgumentNullException.ThrowIfNull(jobId);
             ArgumentNullException.ThrowIfNull(methodCall);
 
-            var cronExpression = builder.ToNCrontabExpression();
-            options ??= new RecurringJobOptions();
-            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+            var cronExpression = builder.ToHangfireCronExpression();
+            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(builder, options));
         }
 
         /// <summary>
@@ -101,7 +104,10 @@ public static class ScheduleBuilderExtensions
         /// <typeparam name="T">The type containing the method to execute</typeparam>
         /// <param name="jobId">The unique job identifier</param>
         /// <param name="methodCall">The async method to execute</param>
-        /// <param name="options">Optional recurring job options</param>
+        /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+        /// <exception cref="InvalidOperationException">
+        /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+        /// </exception>
         public void AddOrUpdateHangfireJob<T>(
             string jobId,
             Expression<Func<T, Task>> methodCall,
@@ -110,89 +116,44 @@ public static class ScheduleBuilderExtensions
             ArgumentNullException.ThrowIfNull(jobId);
             ArgumentNullException.ThrowIfNull(methodCall);
 
-            var cronExpression = builder.ToNCrontabExpression();
-            options ??= new RecurringJobOptions();
-            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+            var cronExpression = builder.ToHangfireCronExpression();
+            RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(builder, options));
         }
 
         /// <summary>
-        /// Convert the fluent schedule to an NCrontab cron expression
+        /// Convert the fluent schedule to a Hangfire cron expression
         /// </summary>
-        /// <returns>NCrontab 6-field cron expression</returns>
+        /// <remarks>
+        /// The expression does not contain the time zone. When you pass it to Hangfire yourself, put the zone into
+        /// <c>RecurringJobOptions.TimeZone</c>.
+        /// </remarks>
+        /// <returns>A cron expression with 5 fields, or 6 when the schedule uses seconds</returns>
+        /// <exception cref="InvalidOperationException">Hangfire cannot run exactly this schedule. The message says why.</exception>
         /// <example>
         /// <code>
-        /// var cronExpression = new ScheduleBuilder()
-        ///     .Every(30).Seconds()
-        ///     .ToNCrontabExpression();
-        /// // Returns: "*/30 * * * * *"
+        /// Schedule.Every(15).Minutes().ToHangfireCronExpression(); // "*/15 * * * *"
+        /// Schedule.Every(30).Seconds().ToHangfireCronExpression(); // "*/30 * * * * *"
         /// </code>
         /// </example>
-        public string ToNCrontabExpression()
+        public string ToHangfireCronExpression()
         {
-            var spec = GetScheduleSpec(builder);
-            var translator = new CronTranslator(
-                new NaturalLanguageParser(), SystemClock.Instance, SystemDefaultTimezone, CronDialect.NCrontab);
-            var result = translator.Translate(spec);
+            ArgumentNullException.ThrowIfNull(builder);
 
-            return result switch
+            return HangfireCronConverter.Create().ToHangfireCron(builder.ToSpec()) switch
             {
                 ParseResult<string>.Success success => success.Value,
                 ParseResult<string>.Error error => throw new InvalidOperationException(
-                    $"Failed to convert schedule to NCrontab: {error.Message}", error.Exception),
-                _ => throw new InvalidOperationException($"Unknown result type: {result.GetType().Name}")
+                    $"Failed to convert schedule to Hangfire cron: {error.Message}", error.Exception),
+                var result => throw new InvalidOperationException($"Unknown result type: {result.GetType().Name}")
             };
         }
     }
 
-    // ========================================
-    // UnsafeAccessor methods for accessing ScheduleBuilder private fields
-    // These provide compile-time checked, zero-overhead access to private members
-    // ========================================
-
-    /// <summary>Accesses the private _interval field from ScheduleBuilder</summary>
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_interval")]
-    private static extern ref int GetInterval(ScheduleBuilder builder);
-
-    /// <summary>Accesses the private _unit field from ScheduleBuilder</summary>
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_unit")]
-    private static extern ref NaturalIntervalUnit GetUnit(ScheduleBuilder builder);
-
-    /// <summary>Accesses the private _dayOfWeek field from ScheduleBuilder</summary>
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_dayOfWeek")]
-    private static extern ref DayOfWeek? GetDayOfWeek(ScheduleBuilder builder);
-
-    /// <summary>Accesses the private _dayPattern field from ScheduleBuilder</summary>
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_dayPattern")]
-    private static extern ref DayPattern? GetDayPattern(ScheduleBuilder builder);
-
-    /// <summary>Accesses the private _dayOfMonth field from ScheduleBuilder</summary>
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_dayOfMonth")]
-    private static extern ref int? GetDayOfMonth(ScheduleBuilder builder);
-
-    /// <summary>Accesses the private _timeOfDay field from ScheduleBuilder</summary>
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_timeOfDay")]
-    private static extern ref TimeOnly? GetTimeOfDay(ScheduleBuilder builder);
-
-    /// <summary>Accesses the private _timeZone field from ScheduleBuilder</summary>
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_timeZone")]
-    private static extern ref DateTimeZone GetTimeZone(ScheduleBuilder builder);
-
-    /// <summary>
-    /// Extract ScheduleSpec from ScheduleBuilder using UnsafeAccessor
-    /// This is necessary because ScheduleBuilder.Build() returns a string, but we need the internal ScheduleSpec
-    /// UnsafeAccessor provides compile-time checked, zero-overhead access without reflection
-    /// </summary>
-    private static ScheduleSpec GetScheduleSpec(ScheduleBuilder builder)
-    {
-        return new ScheduleSpec
+    private static RecurringJobOptions CreateOptions(ScheduleBuilder builder, RecurringJobOptions? options) =>
+        HangfireJobOptions.Create(options, builder.ExplicitTimeZone) switch
         {
-            Interval = GetInterval(builder),
-            Unit = GetUnit(builder),
-            DayOfWeek = GetDayOfWeek(builder),
-            DayPattern = GetDayPattern(builder),
-            DayOfMonth = GetDayOfMonth(builder),
-            TimeOfDay = GetTimeOfDay(builder),
-            TimeZone = GetTimeZone(builder)
+            ParseResult<RecurringJobOptions>.Success success => success.Value,
+            ParseResult<RecurringJobOptions>.Error error => throw new InvalidOperationException(error.Message, error.Exception),
+            var result => throw new InvalidOperationException($"Unknown result type: {result.GetType().Name}")
         };
-    }
 }

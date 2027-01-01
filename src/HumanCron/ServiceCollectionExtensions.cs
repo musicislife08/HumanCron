@@ -31,6 +31,7 @@ public static class ServiceCollectionExtensions
         /// This method automatically detects installed HumanCron extension packages:
         /// - Base: Registers Unix 5-part cron converter (industry standard)
         /// - HumanCron.Quartz: Auto-registers Quartz.NET converter (if package installed)
+        /// - HumanCron.Hangfire: Auto-registers Hangfire converter (if package installed)
         ///
         /// No additional configuration needed - just install the package and call AddHumanCron()
         /// </remarks>

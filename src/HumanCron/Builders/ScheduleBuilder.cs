@@ -34,12 +34,12 @@ public sealed class ScheduleBuilder
     private int? _dayOfMonth;
     private TimeOnly? _timeOfDay;
 
-    // Default timezone: system local timezone (via DateTimeZoneProviders.Tzdb.GetSystemDefault())
-    // Evaluated at instance creation time
-    // Can be overridden via InTimeZone() method
-    private DateTimeZone _timeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault();
-
     private ScheduleBuilder() { }
+
+    /// <summary>
+    /// The timezone the caller set, or null. Without one, each scheduler uses its own default.
+    /// </summary>
+    internal DateTimeZone? ExplicitTimeZone { get; private set; }
 
     /// <summary>
     /// Start building a schedule with specified interval
@@ -302,7 +302,7 @@ public sealed class ScheduleBuilder
     /// </example>
     public ScheduleBuilder InTimeZone(DateTimeZone timeZone)
     {
-        _timeZone = timeZone ?? throw new ArgumentNullException(nameof(timeZone));
+        ExplicitTimeZone = timeZone ?? throw new ArgumentNullException(nameof(timeZone));
         return this;
     }
 
@@ -311,16 +311,16 @@ public sealed class ScheduleBuilder
     /// </summary>
     public ScheduleBuilder InUtc()
     {
-        _timeZone = DateTimeZone.Utc;
+        ExplicitTimeZone = DateTimeZone.Utc;
         return this;
     }
 
     /// <summary>
-    /// Set timezone to local system timezone (default)
+    /// Set timezone to local system timezone. This is the default, except for Hangfire, which uses UTC.
     /// </summary>
     public ScheduleBuilder InLocalTime()
     {
-        _timeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault();
+        ExplicitTimeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault();
         return this;
     }
 
@@ -339,20 +339,23 @@ public sealed class ScheduleBuilder
     /// </example>
     public string Build()
     {
-        var spec = new ScheduleSpec
-        {
-            Interval = _interval,
-            Unit = _unit,
-            DayOfWeek = _dayOfWeek,
-            DayPattern = _dayPattern,
-            DayOfMonth = _dayOfMonth,
-            TimeOfDay = _timeOfDay,
-            TimeZone = _timeZone
-        };
-
         var formatter = new NaturalLanguageFormatter();
-        return formatter.Format(spec);
+        return formatter.Format(ToSpec());
     }
+
+    /// <summary>
+    /// The configured schedule, in the local system timezone when the caller set none
+    /// </summary>
+    internal ScheduleSpec ToSpec() => new()
+    {
+        Interval = _interval,
+        Unit = _unit,
+        DayOfWeek = _dayOfWeek,
+        DayPattern = _dayPattern,
+        DayOfMonth = _dayOfMonth,
+        TimeOfDay = _timeOfDay,
+        TimeZone = ExplicitTimeZone ?? DateTimeZoneProviders.Tzdb.GetSystemDefault()
+    };
 }
 
 /// <summary>

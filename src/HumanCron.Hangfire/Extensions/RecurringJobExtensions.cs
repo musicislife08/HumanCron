@@ -1,17 +1,25 @@
-using System;
-using System.Linq.Expressions;
 using Hangfire;
 using HumanCron.Models;
-using HumanCron.NCrontab.Abstractions;
+using NodaTime;
+using System;
+using System.Linq.Expressions;
+using System.Threading.Tasks;
 
 namespace HumanCron.Hangfire.Extensions;
 
 /// <summary>
-/// Extension methods for Hangfire RecurringJob with natural language scheduling
+/// Methods that add a Hangfire recurring job with a natural language schedule
 /// </summary>
 /// <remarks>
-/// Provides natural language alternatives to RecurringJob.AddOrUpdate() methods
-/// Example: RecurringJob.AddOrUpdate("job-id", "every 30 seconds", () => DoWork());
+/// Example: <c>RecurringJobExtensions.AddOrUpdate("job-id", "every day at 2pm", () => DoWork(), userTimeZone)</c>
+///
+/// The job is saved with the time zone it runs in, and the times are saved as written. The zone is, in order:
+/// userTimeZone, the zone in the options, UTC. It is never the zone of the server.
+///
+/// These methods return nothing, so they cannot give warnings, such as for months without a 31st. They are always
+/// strict and throw when Hangfire cannot run exactly what the text says. For warnings, relaxed mode or a minimum
+/// interval, convert the text with <see cref="IHangfireCronConverter"/> and pass the result to Hangfire's own
+/// RecurringJob.AddOrUpdate.
 /// </remarks>
 public static class RecurringJobExtensions
 {
@@ -21,18 +29,20 @@ public static class RecurringJobExtensions
     /// <param name="jobId">The unique job identifier</param>
     /// <param name="naturalLanguageSchedule">Natural language schedule (e.g., "every 30 seconds", "every day at 2pm")</param>
     /// <param name="methodCall">The method to execute</param>
-    /// <param name="converter">The NCrontab converter (optional, uses default if not provided)</param>
-    /// <param name="options">Optional recurring job options</param>
+    /// <param name="userTimeZone">The zone the times are meant in. Null uses the zone in the options, or UTC without options.</param>
+    /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+    /// <exception cref="ArgumentException">
+    /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+    /// </exception>
     public static void AddOrUpdate(
         string jobId,
         string naturalLanguageSchedule,
         Expression<Action> methodCall,
-        INCrontabConverter? converter = null,
+        DateTimeZone? userTimeZone = null,
         RecurringJobOptions? options = null)
     {
-        var cronExpression = ConvertToCron(naturalLanguageSchedule, converter);
-        options ??= new RecurringJobOptions();
-        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+        var cronExpression = ConvertToCron(naturalLanguageSchedule);
+        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(options, userTimeZone));
     }
 
     /// <summary>
@@ -42,18 +52,20 @@ public static class RecurringJobExtensions
     /// <param name="jobId">The unique job identifier</param>
     /// <param name="naturalLanguageSchedule">Natural language schedule (e.g., "every 30 seconds", "every day at 2pm")</param>
     /// <param name="methodCall">The method to execute</param>
-    /// <param name="converter">The NCrontab converter (optional, uses default if not provided)</param>
-    /// <param name="options">Optional recurring job options</param>
+    /// <param name="userTimeZone">The zone the times are meant in. Null uses the zone in the options, or UTC without options.</param>
+    /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+    /// <exception cref="ArgumentException">
+    /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+    /// </exception>
     public static void AddOrUpdate<T>(
         string jobId,
         string naturalLanguageSchedule,
         Expression<Action<T>> methodCall,
-        INCrontabConverter? converter = null,
+        DateTimeZone? userTimeZone = null,
         RecurringJobOptions? options = null)
     {
-        var cronExpression = ConvertToCron(naturalLanguageSchedule, converter);
-        options ??= new RecurringJobOptions();
-        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+        var cronExpression = ConvertToCron(naturalLanguageSchedule);
+        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(options, userTimeZone));
     }
 
     /// <summary>
@@ -62,18 +74,20 @@ public static class RecurringJobExtensions
     /// <param name="jobId">The unique job identifier</param>
     /// <param name="naturalLanguageSchedule">Natural language schedule (e.g., "every 30 seconds", "every day at 2pm")</param>
     /// <param name="methodCall">The method to execute</param>
-    /// <param name="converter">The NCrontab converter (optional, uses default if not provided)</param>
-    /// <param name="options">Optional recurring job options</param>
+    /// <param name="userTimeZone">The zone the times are meant in. Null uses the zone in the options, or UTC without options.</param>
+    /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+    /// <exception cref="ArgumentException">
+    /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+    /// </exception>
     public static void AddOrUpdate(
         string jobId,
         string naturalLanguageSchedule,
-        Expression<Func<System.Threading.Tasks.Task>> methodCall,
-        INCrontabConverter? converter = null,
+        Expression<Func<Task>> methodCall,
+        DateTimeZone? userTimeZone = null,
         RecurringJobOptions? options = null)
     {
-        var cronExpression = ConvertToCron(naturalLanguageSchedule, converter);
-        options ??= new RecurringJobOptions();
-        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+        var cronExpression = ConvertToCron(naturalLanguageSchedule);
+        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(options, userTimeZone));
     }
 
     /// <summary>
@@ -83,37 +97,36 @@ public static class RecurringJobExtensions
     /// <param name="jobId">The unique job identifier</param>
     /// <param name="naturalLanguageSchedule">Natural language schedule (e.g., "every 30 seconds", "every day at 2pm")</param>
     /// <param name="methodCall">The method to execute</param>
-    /// <param name="converter">The NCrontab converter (optional, uses default if not provided)</param>
-    /// <param name="options">Optional recurring job options</param>
+    /// <param name="userTimeZone">The zone the times are meant in. Null uses the zone in the options, or UTC without options.</param>
+    /// <param name="options">Optional recurring job options. They are copied, never changed.</param>
+    /// <exception cref="ArgumentException">
+    /// Hangfire cannot run exactly this schedule, or this computer does not know the time zone. The message says why.
+    /// </exception>
     public static void AddOrUpdate<T>(
         string jobId,
         string naturalLanguageSchedule,
-        Expression<Func<T, System.Threading.Tasks.Task>> methodCall,
-        INCrontabConverter? converter = null,
+        Expression<Func<T, Task>> methodCall,
+        DateTimeZone? userTimeZone = null,
         RecurringJobOptions? options = null)
     {
-        var cronExpression = ConvertToCron(naturalLanguageSchedule, converter);
-        options ??= new RecurringJobOptions();
-        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, options);
+        var cronExpression = ConvertToCron(naturalLanguageSchedule);
+        RecurringJob.AddOrUpdate(jobId, methodCall, cronExpression, CreateOptions(options, userTimeZone));
     }
 
-    /// <summary>
-    /// Convert natural language to NCrontab cron expression
-    /// </summary>
-    private static string ConvertToCron(string naturalLanguageSchedule, INCrontabConverter? converter)
-    {
-        converter ??= NCrontab.Converters.NCrontabConverter.Create();
-
-        var result = converter.ToNCrontab(naturalLanguageSchedule);
-
-        return result switch
+    private static string ConvertToCron(string naturalLanguageSchedule) =>
+        HangfireCronConverter.Create().ToHangfireCron(naturalLanguageSchedule) switch
         {
             ParseResult<string>.Success success => success.Value,
             ParseResult<string>.Error error => throw new ArgumentException(
-                $"Failed to parse natural language schedule: {error.Message}",
-                nameof(naturalLanguageSchedule),
-                error.Exception),
-            _ => throw new InvalidOperationException($"Unknown result type: {result.GetType().Name}")
+                $"Failed to parse natural language schedule: {error.Message}", nameof(naturalLanguageSchedule), error.Exception),
+            var result => throw new InvalidOperationException($"Unknown result type: {result.GetType().Name}")
         };
-    }
+
+    private static RecurringJobOptions CreateOptions(RecurringJobOptions? options, DateTimeZone? userTimeZone) =>
+        HangfireJobOptions.Create(options, userTimeZone) switch
+        {
+            ParseResult<RecurringJobOptions>.Success success => success.Value,
+            ParseResult<RecurringJobOptions>.Error error => throw new ArgumentException(error.Message, nameof(userTimeZone), error.Exception),
+            var result => throw new InvalidOperationException($"Unknown result type: {result.GetType().Name}")
+        };
 }

@@ -20,9 +20,11 @@ internal static class CronRenderer
             return new ParseResult<string>.Error(problem, ParseErrorReason.NotSupportedByTarget);
         }
 
+        var writesSeconds = dialect.Seconds == SecondsField.Required ||
+                            (dialect.Seconds == SecondsField.Optional && !RunsOnTheFullMinute(schedule));
         string?[] fields =
         [
-            dialect.HasSeconds ? Field(schedule.Seconds, 0, 59) : null,
+            writesSeconds ? Field(schedule.Seconds, 0, 59) : null,
             Field(schedule.Minutes, 0, 59),
             Field(schedule.Hours, 0, 23),
             DayOfMonth(schedule.Day, dialect),
@@ -39,7 +41,7 @@ internal static class CronRenderer
     /// </summary>
     public static string? FindUnsupportedPart(CronSchedule schedule, CronDialect dialect)
     {
-        if (!dialect.HasSeconds && schedule.Seconds.Values(0, 59) is not [0])
+        if (dialect.Seconds == SecondsField.None && !RunsOnTheFullMinute(schedule))
         {
             return $"{dialect.Name} cannot use seconds. It can only start a job on the full minute.";
         }
@@ -54,6 +56,8 @@ internal static class CronRenderer
             ? $"{dialect.Name} cannot run only in the year {year}. It has no years, so every schedule repeats each year."
             : null;
     }
+
+    private static bool RunsOnTheFullMinute(CronSchedule schedule) => schedule.Seconds.Values(0, 59) is [0];
 
     /// <summary>
     /// The name of a day that needs L, W or #, or null when dates and weekdays are enough

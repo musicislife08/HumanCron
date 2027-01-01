@@ -4,6 +4,7 @@ using HumanCron.Abstractions;
 using HumanCron.Converters.Duration;
 using HumanCron.Quartz.Abstractions;
 using HumanCron.Quartz.Helpers;
+using HumanCron.Utilities;
 using Quartz;
 using System;
 using System.Linq;

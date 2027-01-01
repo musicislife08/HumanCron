@@ -15,6 +15,7 @@ public sealed record ScheduleParserOptions
     ///
     /// For Unix cron: Times are converted to this timezone for output
     /// For Quartz: This timezone is applied via .InTimeZone() for DST-aware scheduling
+    /// For Hangfire: Not used. Hangfire keeps the timezone with the job, so set RecurringJobOptions.TimeZone instead
     ///
     /// Examples:
     /// - Local (default): "1d at 2pm" runs at 2pm in server's timezone

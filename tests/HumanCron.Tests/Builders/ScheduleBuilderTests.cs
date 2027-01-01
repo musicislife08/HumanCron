@@ -3,6 +3,7 @@ using HumanCron.Builders;
 using HumanCron.Converters.Unix;
 using HumanCron.Formatting;
 using HumanCron.Models;
+using HumanCron.Models.Internal;
 using HumanCron.Parsing;
 using NodaTime;
 using NodaTime.Testing;
@@ -478,6 +479,38 @@ public class ScheduleBuilderTests
             Assert.That(backToNatural, Is.TypeOf<ParseResult<string>.Success>(),
                 $"Builder produced '{natural}' → cron '{success.Value}' → failed to convert back");
         }
+    }
+
+    [Test]
+    public void ExplicitTimeZone_IsOnlySetByTheCaller()
+    {
+        var newYork = DateTimeZoneProviders.Tzdb["America/New_York"];
+        var local = DateTimeZoneProviders.Tzdb.GetSystemDefault();
+
+        Assert.That(Schedule.Every(1).Day().ExplicitTimeZone, Is.Null);
+        Assert.That(Schedule.Every(1).Day().InTimeZone(newYork).ExplicitTimeZone, Is.EqualTo(newYork));
+        Assert.That(Schedule.Every(1).Day().InUtc().ExplicitTimeZone, Is.EqualTo(DateTimeZone.Utc));
+        Assert.That(Schedule.Every(1).Day().InLocalTime().ExplicitTimeZone, Is.EqualTo(local));
+    }
+
+    [Test]
+    public void ToSpec_HasEveryPartOfTheSchedule()
+    {
+        var newYork = DateTimeZoneProviders.Tzdb["America/New_York"];
+
+        Assert.That(
+            Schedule.Every(3).Months().OnDayOfMonth(15).OnMonday().AtHour(9, 30).InTimeZone(newYork).ToSpec(),
+            Is.EqualTo(new ScheduleSpec
+            {
+                Interval = 3, Unit = IntervalUnit.Months, DayOfMonth = 15, DayOfWeek = DayOfWeek.Monday,
+                TimeOfDay = new TimeOnly(9, 30), TimeZone = newYork
+            }));
+        Assert.That(
+            Schedule.Every(1).Day().OnWeekdays().ToSpec(),
+            Is.EqualTo(new ScheduleSpec
+            {
+                Interval = 1, Unit = IntervalUnit.Days, DayPattern = DayPattern.Weekdays, TimeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault()
+            }));
     }
 
     private static string GetBuilderForPattern(string pattern)

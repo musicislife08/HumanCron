@@ -1,5 +1,4 @@
 using HumanCron.Models.Internal;
-using HumanCron.Quartz.Helpers;
 using HumanCron.Utilities;
 using Quartz;
 using System;

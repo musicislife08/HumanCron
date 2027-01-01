@@ -1,6 +1,6 @@
 using HumanCron.Models.Internal;
 using HumanCron.Models;
-using HumanCron.Quartz.Helpers;
+using HumanCron.Utilities;
 using Quartz;
 using System;
 using NaturalIntervalUnit = HumanCron.Models.Internal.IntervalUnit;

@@ -24,7 +24,8 @@ public class CronRendererTests
             .Append(new TestCaseData("every month on 5th monday", "0 0 0 29-31 * 1"));
 
     private static IEnumerable<TestCaseData> HangfireRows() =>
-        PhraseRows.QuartzAndHangfireOnly.Select(row => new TestCaseData(row[0], $"0 {row[2]}"));
+        PhraseRows.QuartzAndHangfireOnly.Select(row => new TestCaseData(row[0], row[2]))
+            .Concat(PhraseRows.Documented.Concat(PhraseRows.Seconds).Select(row => new TestCaseData(row[0], row[1])));
 
     [TestCaseSource(nameof(QuartzRows))]
     public void Quartz(string phrase, string cron) => Assert.That(Render(Compiling.Accept(phrase), CronDialect.Quartz), Is.EqualTo(cron));
@@ -57,6 +58,15 @@ public class CronRendererTests
     [TestCaseSource(nameof(MinuteForms))]
     public void WritesThePlainestForm(object minutes, string text) =>
         Assert.That(Render(Midnight with { Minutes = (CronField)minutes }, CronDialect.Unix), Is.EqualTo($"{text} 0 * * *"));
+
+    [Test]
+    public void Hangfire_WritesSecondsOnlyWhenTheyAreNotZero()
+    {
+        Assert.That(Render(Midnight with { Seconds = new ValueList([30]) }, CronDialect.Hangfire), Is.EqualTo("30 0 0 * * *"));
+        Assert.That(Render(Midnight with { Seconds = new ValueList([0, 30]) }, CronDialect.Hangfire), Is.EqualTo("0,30 0 0 * * *"));
+        Assert.That(Render(Midnight, CronDialect.Hangfire), Is.EqualTo("0 0 * * *"));
+        Assert.That(Render(Midnight with { Seconds = new Step(0, null, 60) }, CronDialect.Hangfire), Is.EqualTo("0 0 * * *"));
+    }
 
     [TestCase("every 30 seconds", "Unix cron cannot use seconds. It can only start a job on the full minute.")]
     [TestCase("every day at 12pm in year 2027", "Unix cron cannot run only in the year 2027. It has no years, so every schedule repeats each year.")]

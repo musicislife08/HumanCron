@@ -14,7 +14,9 @@ namespace HumanCron.Cron;
 /// </summary>
 internal static class SkippedDateDetector
 {
-    public static ParseWarning? Detect(CronSchedule schedule)
+    /// <param name="schedule">The schedule as the user wrote it</param>
+    /// <param name="dialect">Where it runs, because schedulers treat the weekday nearest a missing day differently</param>
+    public static ParseWarning? Detect(CronSchedule schedule, CronDialect dialect)
     {
         var message = schedule.Day switch
         {
@@ -23,7 +25,8 @@ internal static class SkippedDateDetector
             LastDay last =>
                 DescribeSkipped([DescribeMissing(schedule, last.DaysBefore + 1, $"{PhraseText.Ordinal(last.DaysBefore + 1)} to last day")]),
             NearestWeekday nearest => DescribeMissing(schedule, nearest.Day, PhraseText.Ordinal(nearest.Day)) is { } missing
-                ? $"There is {missing}. Depending on the scheduler, those runs are skipped or happen on the last weekday of the month."
+                ? $"There is {missing}. Those runs " +
+                  (dialect.MovesMissingDayToLastWeekday ? "happen on the last weekday of the month instead." : "are skipped.")
                 : null,
             NthWeekday nth => DescribeMissingWeekday(schedule, nth),
             _ => null

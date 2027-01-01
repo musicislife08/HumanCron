@@ -10,14 +10,16 @@ using System.Linq;
 namespace HumanCron.Cron;
 
 /// <summary>
-/// Turns a phrase into the cron text of a scheduler that stores no time zone. The result runs exactly when the
-/// phrase says, or there is an error. Only the dialect differs between schedulers.
+/// Turns a phrase into the cron text of a scheduler. The result runs exactly when the phrase says, or there is an
+/// error. Only the dialect differs between schedulers, and whether they store a time zone.
 /// </summary>
 /// <param name="parser">Reads the phrase</param>
 /// <param name="clock">Decides which time difference between the zones applies</param>
-/// <param name="serverTimeZone">The zone the scheduler runs in</param>
+/// <param name="serverTimeZone">
+/// The zone the scheduler runs in, or null when it stores the user's zone with each job. Then nothing is moved.
+/// </param>
 /// <param name="dialect">What the scheduler's cron text can say</param>
-internal sealed class CronTranslator(IScheduleParser parser, IClock clock, DateTimeZone serverTimeZone, CronDialect dialect)
+internal sealed class CronTranslator(IScheduleParser parser, IClock clock, DateTimeZone? serverTimeZone, CronDialect dialect)
 {
     /// <summary>
     /// Longer text is refused before it is read, to prevent DoS attacks via extremely long strings
@@ -93,8 +95,9 @@ internal sealed class CronTranslator(IScheduleParser parser, IClock clock, DateT
 
         // Step 2: Move to the server's zone and write it
         var userTimeZone = parsed.Value.TimeZone;
+        var runTimeZone = serverTimeZone ?? userTimeZone;
         var now = clock.GetCurrentInstant();
-        var shiftResult = CronZoneShifter.Shift(schedule, userTimeZone, serverTimeZone, now, dialect);
+        var shiftResult = CronZoneShifter.Shift(schedule, userTimeZone, runTimeZone, now, dialect);
         if (shiftResult is ParseResult<CronSchedule>.Error shiftError)
         {
             return new ParseResult<string>.Error(shiftError.Message, shiftError.Reason, shiftError.Exception);
@@ -110,8 +113,8 @@ internal sealed class CronTranslator(IScheduleParser parser, IClock clock, DateT
         ParseWarning?[] found =
         [
             .. parsed.Warnings,
-            SkippedDateDetector.Detect(schedule),
-            ClockChangeDetector.Detect(schedule, userTimeZone, serverTimeZone, now)
+            SkippedDateDetector.Detect(schedule, dialect),
+            ClockChangeDetector.Detect(schedule, userTimeZone, runTimeZone, now)
         ];
 
         return rendered with { Warnings = [.. found.OfType<ParseWarning>().Distinct()] };

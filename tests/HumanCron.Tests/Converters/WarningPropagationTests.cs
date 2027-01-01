@@ -1,5 +1,6 @@
 using HumanCron.Converters.Unix;
 using HumanCron.Formatting;
+using HumanCron.Hangfire;
 using HumanCron.Models;
 using HumanCron.NCrontab.Converters;
 using HumanCron.Parsing;
@@ -39,6 +40,14 @@ public class WarningPropagationTests
             new WarningScheduleParser(), new NaturalLanguageFormatter(), SystemClock.Instance, DateTimeZone.Utc);
 
         Assert.That(Warnings(converter.ToNCrontab("every day", Options)), Is.EqualTo(new[] { WarningScheduleParser.Warning }));
+    }
+
+    [Test]
+    public void Hangfire_KeepsParserWarnings()
+    {
+        var converter = new HangfireCronConverter(new WarningScheduleParser());
+
+        Assert.That(Warnings(converter.ToHangfireCron("every day", Options)), Is.EqualTo(new[] { WarningScheduleParser.Warning }));
     }
 
     [TestCase("every day")]

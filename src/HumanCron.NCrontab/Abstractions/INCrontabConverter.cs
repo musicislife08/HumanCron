@@ -9,7 +9,8 @@ namespace HumanCron.NCrontab.Abstractions;
 /// </summary>
 /// <remarks>
 /// NCrontab format: {second} {minute} {hour} {day-of-month} {month} {day-of-week}
-/// Used by Hangfire, Azure Functions Timer Triggers, and other NCrontab-based systems
+/// Used by Azure Functions Timer Triggers and other NCrontab-based systems. Hangfire has more features and keeps a
+/// time zone with each job: use IHangfireCronConverter in HumanCron.Hangfire for it.
 /// </remarks>
 public interface INCrontabConverter
 {

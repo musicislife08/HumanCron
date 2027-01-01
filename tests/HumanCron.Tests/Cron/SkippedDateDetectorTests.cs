@@ -1,5 +1,7 @@
 using HumanCron.Cron;
 using HumanCron.Models;
+using HumanCron.Tests.Engines;
+using NodaTime;
 
 namespace HumanCron.Tests.Cron;
 
@@ -15,10 +17,22 @@ public class SkippedDateDetectorTests
     [TestCase("every month on 29th to last day", "There is no 29th to last day in February, except in leap years. Those runs are skipped.")]
     [TestCase("every month on 5th monday", "Not every month has a 5th Monday. Months without one are skipped.")]
     [TestCase("every year on 5th monday in march", "March does not have a 5th Monday every year. Years without one are skipped.")]
-    [TestCase("every month on weekday nearest the 31st",
-        "There is no 31st in February, April, June, September and November. Depending on the scheduler, those runs are skipped or happen on the last weekday of the month.")]
+    [TestCase("every month on weekday nearest the 31st", "There is no 31st in February, April, June, September and November. Those runs are skipped.")]
     public void Warns(string phrase, string message) =>
-        Assert.That(SkippedDateDetector.Detect(Compiling.Accept(phrase)), Is.EqualTo(new ParseWarning(ParseWarningKind.SkipsDates, message)));
+        Assert.That(SkippedDateDetector.Detect(Compiling.Accept(phrase), CronDialect.Hangfire), Is.EqualTo(new ParseWarning(ParseWarningKind.SkipsDates, message)));
+
+    [Test]
+    public void NearestWeekdayInQuartz_RunsOnTheLastWeekdayOfShorterMonths()
+    {
+        Assert.That(
+            SkippedDateDetector.Detect(Compiling.Accept("every month on weekday nearest the 31st"), CronDialect.Quartz),
+            Is.EqualTo(new ParseWarning(
+                ParseWarningKind.SkipsDates,
+                "There is no 31st in February, April, June, September and November. Those runs happen on the last weekday of the month instead.")));
+        Assert.That(
+            new QuartzEngine().Next("0 0 9 31W * ?", DateTimeZone.Utc, Instant.FromUtc(2027, 2, 1, 0, 0), 1),
+            Is.EqualTo(new[] { new LocalDateTime(2027, 2, 26, 9, 0) }));
+    }
 
     [TestCase("every month on 28")]
     [TestCase("every year on march 31")]
@@ -33,5 +47,5 @@ public class SkippedDateDetectorTests
     [TestCase("every month on last monday")]
     [TestCase("every month on weekday nearest the 28th")]
     [TestCase("every day")]
-    public void DoesNotWarn(string phrase) => Assert.That(SkippedDateDetector.Detect(Compiling.Accept(phrase)), Is.Null);
+    public void DoesNotWarn(string phrase) => Assert.That(SkippedDateDetector.Detect(Compiling.Accept(phrase), CronDialect.Hangfire), Is.Null);
 }
