@@ -38,16 +38,30 @@ internal static class ClauseRelaxer
             return draft;
         }
 
-        if (draft.Spec.DayStart is null)
+        return draft.Spec.DayStart is null
+            ? (draft with { Spec = CompileRules.WithoutWeekdays(draft.Spec) })
+            .Because($"\"{day}\" and \"on {weekdays}\" both say which day to run, so {dialect.Name} uses only \"{day}\".")
+            : draft;
+    }
+
+    /// <summary>
+    /// How a weekday in a range of days was read, or null when the phrase has no such thing. Needs the final days, because a
+    /// short range can miss the weekday for a whole year and then runs on a date.
+    /// </summary>
+    public static string? DescribeWeekdayInRange(ScheduleSpec asked, DayRule final, CronDialect dialect)
+    {
+        if (asked.DayStart is null || PhraseWriter.Day(asked) is not { } day || PhraseWriter.Weekdays(asked) is not { } weekdays)
         {
-            return (draft with { Spec = CompileRules.WithoutWeekdays(draft.Spec) })
-                .Because($"\"{day}\" and \"on {weekdays}\" both say which day to run, so {dialect.Name} uses only \"{day}\".");
+            return null;
         }
 
         var both = $"\"on {weekdays}\" and \"{IntervalRelaxer.WithoutEachMonth(day)}\" both say which day to run";
-        return draft.Because(dialect.BothDayFieldsMatch
-            ? $"{both}, so {dialect.Name} runs on the days that are both."
-            : $"{both}. {dialect.Name} cannot combine them, so it runs about as often on dates of that range.");
+        return (dialect.BothDayFieldsMatch, final) switch
+        {
+            (false, _) => $"{both}. {dialect.Name} cannot combine them, so it uses dates only.",
+            (_, WeekdaysOnDates) => $"{both}, so {dialect.Name} runs on the days that are both.",
+            _ => $"{both}, but in some years no day is both, so {dialect.Name} cannot keep to both."
+        };
     }
 
     /// <summary>

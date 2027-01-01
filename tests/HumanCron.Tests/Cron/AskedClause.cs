@@ -15,8 +15,12 @@ internal sealed record AskedClause(string Text)
 
     public DayOfWeek[]? Weekdays { get; private init; }
 
-    /// <summary>A range of days, which limits other intervals</summary>
-    public bool IsRange { get; private init; }
+    /// <summary>The number of days of a range, which limits other intervals. 0 when it is none.</summary>
+    public int RangeLength { get; private init; }
+
+    public int RangeStart { get; private init; }
+
+    public bool IsRange => RangeLength > 0;
 
     /// <summary>A date such as the 15th or the last Friday</summary>
     public bool IsDate { get; private init; }
@@ -43,7 +47,7 @@ internal sealed record AskedClause(string Text)
     /// <summary>Words that show that a warning speaks about this clause</summary>
     public string[] Names { get; private init; } = [];
 
-    /// <summary>Every clause of <see cref="Matrix.PhraseCombinations"/></summary>
+    /// <summary>Every clause of <see cref="Matrix.PhraseCombinations"/>, and ranges of days shorter than a week</summary>
     public static readonly IReadOnlyDictionary<string, AskedClause> All = new AskedClause[]
     {
         new("on monday") { Weekdays = [DayOfWeek.Monday], Names = ["Monday"] },
@@ -62,8 +66,10 @@ internal sealed record AskedClause(string Text)
         new("between 9am and 9am") { Hours = [9], End = new TimeOnly(9, 0), Names = ["cannot stop at 9am"] },
         new("on the 15th") { IsDate = true, Date = date => date.Day == 15, Names = ["15th"] },
         new("on the 1st and 31st") { IsDate = true, Date = date => date.Day is 1 or 31, Names = ["31st"] },
-        new("between the 1st and 7th") { IsRange = true, Date = date => date.Day <= 7, Names = ["between the 1st and 7th"] },
-        new("between the 25th and 5th") { IsRange = true, Date = date => date.Day is >= 25 or <= 5, Names = ["between the 25th and 5th"] },
+        new("between the 1st and 7th") { RangeStart = 1, RangeLength = 7, Date = date => date.Day <= 7, Names = ["between the 1st and 7th"] },
+        new("between the 25th and 5th") { RangeStart = 25, RangeLength = 12, Date = date => date.Day is >= 25 or <= 5, Names = ["between the 25th and 5th"] },
+        new("between the 10th and 12th") { RangeStart = 10, RangeLength = 3, Date = date => date.Day is >= 10 and <= 12, Names = ["between the 10th and 12th"] },
+        new("between the 30th and 31st") { RangeStart = 30, RangeLength = 2, Date = date => date.Day >= 30, Names = ["between the 30th and 31st"] },
         new("on last day") { IsDate = true, Date = date => FromTheEnd(date) == 1, Names = ["the last day of the month"] },
         new("on day before last") { IsDate = true, Date = date => FromTheEnd(date) == 2, Names = ["the 2nd to last day"] },
         new("on 29th to last day") { IsDate = true, Date = date => FromTheEnd(date) == 29, Names = ["29th to last day"] },

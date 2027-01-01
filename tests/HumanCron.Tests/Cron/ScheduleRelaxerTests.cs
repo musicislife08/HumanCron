@@ -141,6 +141,11 @@ public class ScheduleRelaxerTests
     [TestCase("every 7 days on monday between the 1st and 7th", "0 0 1 * *", "0 0 1-7 * 1")]
     [TestCase("every weekday between the 1st and 15th", "0 0 1-5,8-12,15 * *", "0 0 1-15 * 1-5")]
     [TestCase("every hour on monday between the 10th and 12th", "0 * 10 1,3,5,7,9,11 *", "0 * 10-12 * 1")]
+    [TestCase("every 30 minutes on monday between the 30th and 31st", "*/30 * 30 1,5,9 *", "*/30 * 30,31 * 1")]
+    [TestCase("every 2 hours on monday between the 10th and 12th", "0 */2 10 1,3,5,7,9,11 *", "0 */2 10-12 * 1")]
+    [TestCase("every 45 minutes on monday between the 10th and 12th", "*/45 * 10 1,3,5,7,9,11 *", "*/45 * 10-12 * 1")]
+    [TestCase("every 2 months on monday between the 10th and 12th", "0 0 10 */2 *", "0 0 10-12 */2 1")]
+    [TestCase("every 2 days on monday between the 30th and 31st", "0 0 30 1,5,9 *", "0 0 30,31 * 1")]
     [TestCase("every 2 days on monday between the 1st and 7th", "0 0 1 1,3,5,7,9,11 *", "0 0 1-7/2 * 1")]
     [TestCase("every 3 days on weekdays between the 1st and 31st", "0 0 */4 * *", "0 0 1-31/3 * 1-5")]
     public void WeekdayWithARangeOfDays_IsBoth(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
@@ -275,6 +280,21 @@ public class ScheduleRelaxerTests
         }));
     }
 
+    /// <summary>
+    /// The sentence about the weekday and the range must be true of what runs in the end
+    /// </summary>
+    [TestCase("Hangfire", "every monday between the 10th and 12th in january", false)]
+    [TestCase("NCrontab", "every hour on monday between the 10th and 12th in january", false)]
+    [TestCase("Hangfire", "every monday between the 10th and 12th", true)]
+    [TestCase("NCrontab", "every monday between the 1st and 7th in january", true)]
+    public void WeekdayAndRange_AreOnlyCalledBothWhenTheyAre(string target, string phrase, bool isBoth)
+    {
+        var message = Relaxing.Messages(phrase, Dialect(target))[0];
+        Assert.That(message, isBoth
+            ? Does.Contain($"so {target} runs on the days that are both.")
+            : Does.Contain($"but in some years no day is both, so {target} cannot keep to both."));
+    }
+
     [Test]
     public void EachMonth_IsNotAddedToTheUsersWords() =>
         Assert.That(string.Join(' ', Relaxing.Messages("every 3 days on weekdays between the 1st and 31st", CronDialect.Unix)), Does.Not.Contain("31st of each month"));
@@ -297,7 +317,7 @@ public class ScheduleRelaxerTests
     [TestCase("every 10 days on monday in january", "Unix", "Unix cron cannot run every 10 days on Monday in January, because it starts counting again each month. It also cannot combine \"on monday\" with dates, so it uses dates only. This runs every year on January 1.")]
     [TestCase("every 2 days on weekdays at 9am", "Hangfire", "Hangfire cannot run every 2 days on weekdays, because it starts counting again each month. This runs every 2 days at 9am, starting again on the 1st of each month, and only on Monday to Friday.")]
     [TestCase("every monday between the 1st and 7th", "Hangfire", "\"on monday\" and \"between the 1st and 7th\" both say which day to run, so Hangfire runs on the days that are both. This runs every Monday that falls on the 1st to 7th of every month.")]
-    [TestCase("every monday between the 1st and 7th", "Unix", "\"on monday\" and \"between the 1st and 7th\" both say which day to run. Unix cron cannot combine them, so it runs about as often on dates of that range. This runs on the 1st of every month.")]
+    [TestCase("every monday between the 1st and 7th", "Unix", "\"on monday\" and \"between the 1st and 7th\" both say which day to run. Unix cron cannot combine them, so it uses dates only. This runs on the 1st of every month.")]
     [TestCase("every month on weekday nearest the 31st", "Unix", "Unix cron would skip the months without a 31st. It also cannot run on the weekday nearest the 31st. This runs on the 28th of every month.")]
     [TestCase("every year on 5th monday in january", "Unix", "Unix cron would skip the years without a 5th Monday in January. It also cannot run on the 5th Monday of the month. This runs every year on January 28.")]
     [TestCase("every 3 months on 5th monday", "Hangfire", "Hangfire would skip the months without a 5th Monday, which can be all of January, April, July and October in some years. This runs every year on the last Monday of January, April, July and October.")]

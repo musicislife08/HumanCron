@@ -41,11 +41,9 @@ internal static class DayRangeRelaxer
             ? OnDates(dates.Where((_, index) => index % 7 < weekdays.Count))
             : Spread(dates, 7d / weekdays.Count);
 
-        // A range shorter than a week does not have the weekday in every month
-        var weekdaysInRange = dates.Count * weekdays.Count / 7d;
-        return weekdaysInRange >= 1 || spec.Interval > 1 || spec.Unit == IntervalUnit.Years
-            ? draft with { Day = day }
-            : InFewerMonths(draft with { Day = day }, 1 / weekdaysInRange);
+        // Every 3 months or every year already say which months
+        var choosesMonths = spec is { Unit: IntervalUnit.Months, Interval: > 1 } or { Unit: IntervalUnit.Years };
+        return choosesMonths ? draft with { Day = day } : WithWeekdayRate(draft with { Day = day }, dates, weekdays);
     }
 
     /// <summary>
@@ -81,7 +79,9 @@ internal static class DayRangeRelaxer
 
         if (step >= dates.Count)
         {
-            return draft with { Spec = daily, Day = InWeek(dates, [1], First(spec), dialect) };
+            // Less than a week alone would run in every month, so there the weekday decides how often
+            var once = draft with { Spec = daily, Day = InWeek(dates, [1], First(spec), dialect) };
+            return days < 7 && !dialect.BothDayFieldsMatch ? WithWeekdayRate(once, dates, weekdays) : once;
         }
 
         if (dialect.BothDayFieldsMatch)
@@ -137,6 +137,15 @@ internal static class DayRangeRelaxer
 
     private static IReadOnlyList<DayOfWeek>? First(ScheduleSpec spec) =>
         DayRuleReader.OfWeek(spec).Count == 0 ? null : [IntervalRelaxer.FirstWeekday(spec)];
+
+    /// <summary>
+    /// A range shorter than a week does not have the weekday in every month, so dates in its place run in fewer months
+    /// </summary>
+    private static Draft WithWeekdayRate(Draft draft, IReadOnlyList<int> dates, IReadOnlyList<DayOfWeek> weekdays)
+    {
+        var weekdaysInRange = dates.Count * weekdays.Count / 7d;
+        return weekdaysInRange >= 1 ? draft : InFewerMonths(draft, 1 / weekdaysInRange);
+    }
 
     private static Draft InFewerMonths(Draft draft, double months)
     {

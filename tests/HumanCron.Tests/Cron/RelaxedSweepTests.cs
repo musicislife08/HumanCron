@@ -27,6 +27,11 @@ public class RelaxedSweepTests
         }.SelectMany(rows => rows).Select(row => row[0])
     ];
 
+    /// <summary>
+    /// The clauses of <see cref="PhraseCombinations"/>, and ranges that do not have every weekday
+    /// </summary>
+    private static readonly string[] Clauses = [.. PhraseCombinations.Clauses, "between the 10th and 12th", "between the 30th and 31st"];
+
     private static ScheduleSpec? Parse(string phrase) =>
         new NaturalLanguageParser().Parse(phrase, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc, Mode = TranslationMode.Relaxed })
             is ParseResult<ScheduleSpec>.Success(var spec)
@@ -36,12 +41,12 @@ public class RelaxedSweepTests
     [TestCaseSource(typeof(PhraseCombinations), nameof(PhraseCombinations.Intervals))]
     public void EveryCombination_Runs(string interval)
     {
-        Check(PhraseCombinations.StartingWith(interval));
+        Check(Clauses.SelectMany(first => Clauses.Select(second => string.Join(' ', new[] { interval, first, second }.Where(part => part != "")))));
 
         List<string> faults = [];
-        foreach (var first in PhraseCombinations.Clauses)
+        foreach (var first in Clauses)
         {
-            foreach (var second in PhraseCombinations.Clauses)
+            foreach (var second in Clauses)
             {
                 var phrase = string.Join(' ', new[] { interval, first, second }.Where(part => part != ""));
                 if (Parse(phrase) is not null)
@@ -161,38 +166,43 @@ public class RelaxedSweepTests
         }
 
         var exceptions = RelaxedException.All.Where(exception => exception.Applies(asked, dialect)).ToList();
-        foreach (var fault in CompareRate(asked, runs, exceptions))
+        foreach (var fault in CompareRate(asked, runs, dialect, exceptions))
         {
             yield return $"{fault}: {context}";
         }
     }
 
-    private static IEnumerable<string> CompareRate(AskedPhrase asked, RealRuns runs, IReadOnlyList<RelaxedException> exceptions)
+    private static IEnumerable<string> CompareRate(
+        AskedPhrase asked, RealRuns runs, CronDialect dialect, IReadOnlyList<RelaxedException> exceptions)
     {
-        if (exceptions.Any(exception => exception.DatesPerYear is null))
-        {
-            yield break;
-        }
-
         var dates = asked.Dates();
-        var datesPerYear = exceptions is [{ DatesPerYear: { } expected }, ..] ? expected(asked) : (double)dates.Count / CronSchedule.SampleYears;
+        var expected = exceptions.Select(exception => exception.DatesPerYear).OfType<Func<AskedPhrase, CronDialect, double>>().FirstOrDefault();
+        var datesPerYear = expected?.Invoke(asked, dialect) ?? (double)dates.Count / CronSchedule.SampleYears;
         var rateOfDates = (double)runs.Dates.Count / CronSchedule.SampleYears / datesPerYear;
-        var rateOfTimes = runs.Times.Count / asked.RunsPerDate();
-        if (rateOfDates is > LargestRateRatio or < 1 / LargestRateRatio || rateOfTimes is > LargestRateRatio or < 1 / LargestRateRatio)
+        if (rateOfDates is > LargestRateRatio or < 1 / LargestRateRatio)
         {
-            yield return $"runs on {rateOfDates:0.##} times as many dates, {rateOfTimes:0.##} times as often on each";
+            yield return $"runs on {rateOfDates:0.##} times as many dates";
         }
 
-        // Named months leave a gap of their own
-        var longestGap = exceptions.Count == 0 ? LongestGap(dates) : asked.Months is null ? Math.Max(asked.Days, 31) : 366;
-        if (!exceptions.Any(exception => exception.LeavesGap) && LongestGap(runs.Dates) > longestGap * LargestGapRatio)
+        var rateOfTimes = runs.Times.Count / asked.RunsPerDate();
+        if (!exceptions.Any(exception => exception.ChangesTimes) && (rateOfTimes is > LargestRateRatio or < 1 / LargestRateRatio))
         {
-            yield return $"longest gap {LongestGap(runs.Dates)} days instead of {longestGap:0}";
+            yield return $"runs {rateOfTimes:0.##} times as often on each date";
+        }
+
+        // Where a rule gives the number of dates, they are at most about its interval apart. Named months, and ranges that do
+        // not have the weekday in every month, leave a gap of their own.
+        var longestGap = expected is null ? AskedPhrase.LongestGap(dates) : asked.Months is null ? Math.Max(asked.Days, 31) : 366;
+        if (asked is { RangeLength: > 0 and < 7, Weekdays: not null } || asked.Says("on 5th monday"))
+        {
+            longestGap = Math.Max(longestGap, asked.LongestGapOfClauses(onOneWeekday: expected is not null));
+        }
+
+        if (!exceptions.Any(exception => exception.LeavesGap) && AskedPhrase.LongestGap(runs.Dates) > longestGap * LargestGapRatio)
+        {
+            yield return $"longest gap {AskedPhrase.LongestGap(runs.Dates)} days instead of {longestGap:0}";
         }
     }
-
-    private static int LongestGap(IReadOnlyList<DateOnly> dates) =>
-        dates.Zip(dates.Skip(1), (first, second) => second.DayNumber - first.DayNumber).DefaultIfEmpty(0).Max();
 
     private static bool Holds(AskedClause clause, AskedPhrase asked, RealRuns runs) =>
         (clause.Year is null) &&
@@ -235,8 +245,8 @@ public class RelaxedSweepTests
     public void EveryException_IsNeeded()
     {
         var phrases = (from interval in PhraseCombinations.Intervals
-            from first in PhraseCombinations.Clauses
-            from second in PhraseCombinations.Clauses
+            from first in Clauses
+            from second in Clauses
             let phrase = string.Join(' ', new[] { interval, first, second }.Where(part => part != ""))
             where Parse(phrase) is not null
             from dialect in Dialects
@@ -246,7 +256,7 @@ public class RelaxedSweepTests
             var isNeeded = phrases.Any(phrase =>
                 exception.Applies(phrase.Asked, phrase.Dialect) &&
                 RelaxedException.All.Count(other => other.Applies(phrase.Asked, phrase.Dialect)) == 1 &&
-                CompareRate(phrase.Asked, RealRuns.Of(Relaxing.Cron(phrase.Text, phrase.Dialect), phrase.Dialect), []).Any());
+                CompareRate(phrase.Asked, RealRuns.Of(Relaxing.Cron(phrase.Text, phrase.Dialect), phrase.Dialect), phrase.Dialect, []).Any());
             Assert.That(isNeeded, Is.True, exception.Reason);
         }
     }

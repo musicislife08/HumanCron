@@ -3,43 +3,78 @@ using HumanCron.Cron;
 namespace HumanCron.Tests.Cron;
 
 /// <summary>
-/// A phrase whose rate or spacing differs more than usual, and why that is accepted
+/// A phrase whose rate or spacing differs more than usual, and why that is accepted. Everything it does not mention is
+/// still checked.
 /// </summary>
 /// <param name="Reason">Which rule needs it</param>
 /// <param name="Applies">The phrases it covers</param>
-/// <param name="DatesPerYear">How many dates a year the rule gives instead, or null when it gives no number to check</param>
-/// <param name="LeavesGap">Whether the longest gap can be longer too</param>
-internal sealed record RelaxedException(
-    string Reason, Func<AskedPhrase, CronDialect, bool> Applies, Func<AskedPhrase, double>? DatesPerYear = null,
-    bool LeavesGap = false)
+internal sealed record RelaxedException(string Reason, Func<AskedPhrase, CronDialect, bool> Applies)
 {
+    /// <summary>How many dates a year the rule gives, when that is not what the phrase asks. The first exception that knows decides.</summary>
+    public Func<AskedPhrase, CronDialect, double>? DatesPerYear { get; private init; }
+
+    /// <summary>Whether it runs more or less often on each date</summary>
+    public bool ChangesTimes { get; private init; }
+
+    /// <summary>Whether the longest gap can be longer too</summary>
+    public bool LeavesGap { get; private init; }
+
     public static readonly IReadOnlyList<RelaxedException> All =
     [
         new("Unix has no seconds, so it runs at most every minute",
-            (phrase, dialect) => phrase.Unit == "second" && phrase.Count < 60 && dialect.Seconds == SecondsField.None),
-        new("several years are every year, and everything runs at least once a year",
-            (phrase, _) => phrase.Days > 550 || (phrase.Months is not null && phrase.Days * 12 / phrase.Months.Length > 365)),
-        new("an interval of about a month or more keeps its weekday, so 24 days on Monday are the first Monday of every month",
-            (phrase, _) => phrase.Days >= 24 && phrase.Unit is "hour" or "day" && phrase.Weekdays is not null && !phrase.HasDate,
-            phrase => phrase.DatesPerYearByInterval()),
-        new("the interval is relaxed first and then runs in the range, at least once in each of its months",
-            (phrase, _) => phrase.HasRange && (phrase.Unit == "week" || phrase.Days >= phrase.RangeLength) && phrase.Unit is "hour" or "day" or "week",
-            phrase => phrase.DatesPerYearByInterval()),
-        new("36 hours become 2 days, and the odd dates of a short range can miss Monday for some months",
-            (phrase, _) => phrase.HasRange && phrase.Unit == "hour" && phrase.Days is > 1 and < 7 && phrase.Weekdays is not null,
-            phrase => phrase.Dates().Count / 28d, LeavesGap: true),
+            (phrase, dialect) => phrase.Unit == "second" && phrase.Count < 60 && dialect.Seconds == SecondsField.None) { ChangesTimes = true },
         new("each named minute or hour runs, however long the interval is",
             (phrase, _) => (phrase.Unit == "second" && phrase.Minutes is not null && phrase.Count >= 60) ||
-                           (phrase.Unit is "second" or "minute" && phrase.Hours is { Length: 2 } && phrase.Days * 24 > 1)),
+                           (phrase.Unit is "second" or "minute" && phrase.Hours is { Length: 2 } && phrase.Days * 24 > 1)) { ChangesTimes = true },
         new("a window runs on every day, also when the interval is longer than the window",
-            (phrase, _) => phrase.Hours is not null && phrase.Days < 1 && phrase.Days * 24 * 2 > phrase.Hours.Length),
-        new("dates and moments that never occur run on the closest one",
-            (phrase, _) => phrase.Clauses.Any(clause => clause.Text == "on february 30") || phrase.RunsPerDate() == 0),
+            (phrase, _) => phrase.Hours is not null && phrase.Days < 1 && phrase.Days * 24 * 2 > phrase.Hours.Length) { ChangesTimes = true },
+        new("a moment after which nothing may run has no run at all, so the whole hour runs",
+            (phrase, _) => phrase.RunsPerDate() == 0) { ChangesTimes = true },
+        new("a date that never occurs is the last day of its month",
+            (phrase, _) => phrase.Says("on february 30")) { DatesPerYear = (_, _) => 1 },
+        new("a date runs on that date only, however long the interval is",
+            (phrase, _) => phrase.Says("on january 1st") && phrase.Days > 1) { DatesPerYear = (_, _) => 1 },
         new("months without the 31st run on their last day",
-            (phrase, _) => phrase.Clauses.Any(clause => clause.Text is "on weekday nearest the 31st" or "on the 1st and 31st")),
+            (phrase, _) => phrase.Says("on weekday nearest the 31st", "on the 1st and 31st"))
+            { DatesPerYear = (phrase, _) => phrase.DatesPerYearOrReplaced(null, phrase.Says("on the 1st and 31st") ? 2 : 1) },
         new("the 5th Monday is the 28th on Unix, and the last or 4th Monday where a year can miss it",
-            (phrase, _) => phrase.Clauses.Any(clause => clause.Text == "on 5th monday")),
-        new("a date runs on that date only, however short or long the interval is",
-            (phrase, _) => phrase.Clauses.Any(clause => clause.Text == "on january 1st") && phrase.Days > 1),
+            (phrase, _) => phrase.Says("on 5th monday"))
+        {
+            DatesPerYear = (phrase, dialect) => phrase.DatesPerYearOrReplaced(
+                dialect.HasNthWeekday ? date => date.DayOfWeek == DayOfWeek.Monday && date.Day > 28 : null, 1)
+        },
+        new("a range shorter than a week can miss the weekday for a year, and named months or a longer interval leave no other month",
+            (phrase, _) => phrase is { RangeLength: > 0 and < 7, Weekdays: not null } &&
+                           (phrase.Months is not null || phrase.Days > 300 || (phrase.Unit == "month" && phrase.Count > 1)))
+        {
+            DatesPerYear = (phrase, dialect) => phrase.DatesPerYearOrReplaced(
+                dialect.BothDayFieldsMatch ? date => phrase.Clauses.All(clause =>
+                    (clause.Date?.Invoke(date) ?? true) && (clause.Weekdays?.Contains(date.DayOfWeek) ?? true)) : null,
+                dialect.BothDayFieldsMatch ? 1
+                    // Weeks run on as many dates as weekdays, as far as the range has them
+                    : phrase.Days > 7 && phrase.Unit == "week" ? Math.Min(phrase.RangeLength, phrase.Weekdays!.Length)
+                    : Math.Max(1, phrase.RangeLength * phrase.Weekdays!.Length / 7d))
+        },
+        new("several years are every year",
+            (phrase, _) => phrase.Days > 550)
+        {
+            DatesPerYear = (phrase, _) => phrase.Unit is "month" or "year"
+                ? (phrase with { Count = 1, Unit = "year" }).Dates().Count / 28d
+                : phrase.Months?.Length ?? 1
+        },
+        new("an interval of days or weeks runs at least once in each named month",
+            (phrase, _) => phrase.Unit is "hour" or "day" or "week" && phrase.Months is not null && phrase.Days > 31)
+            { DatesPerYear = (phrase, _) => phrase.Months!.Length * (phrase.Days % 7 < 0.001 ? phrase.Weekdays?.Length ?? 1 : 1) },
+        new("an interval of about a month or more keeps its weekday, so 24 days on Monday are the first Monday of every month",
+            (phrase, _) => phrase.Days >= 24 && phrase.Unit is "hour" or "day" && phrase.Weekdays is not null && !phrase.HasDate)
+            { DatesPerYear = (phrase, dialect) => phrase.DatesPerYearByInterval(dialect) },
+        new("the interval is relaxed first and then runs in the range, at least once in each of its months",
+            (phrase, _) => phrase.HasRange && phrase.Unit is "hour" or "day" or "week" && phrase.Days > 1 &&
+                           (phrase.Unit == "week" || Math.Round(phrase.Days) >= phrase.RangeLength) &&
+                           // every Monday of the range is what it says
+                           !(Math.Abs(phrase.Days - 7) < 0.001 && phrase.Weekdays is not null))
+            { DatesPerYear = (phrase, dialect) => phrase.DatesPerYearByInterval(dialect) },
+        new("36 hours become 2 days, and the odd dates of a short range can miss Monday for some months",
+            (phrase, _) => phrase.HasRange && phrase.Unit == "hour" && phrase.Days is > 1 and < 7 && phrase.Weekdays is not null) { LeavesGap = true }
     ];
 }

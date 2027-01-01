@@ -18,9 +18,8 @@ internal static class ScheduleRelaxer
     /// </summary>
     public static RelaxedSchedule Relax(ScheduleSpec spec, CronDialect dialect)
     {
-        var draft = new Draft(spec, null, []);
-        draft = YearRelaxer.Relax(draft, dialect);
-        draft = ClauseRelaxer.Relax(draft, spec, dialect);
+        var withoutYear = YearRelaxer.Relax(new Draft(spec, null, []), dialect);
+        var draft = ClauseRelaxer.Relax(withoutYear, spec, dialect);
         draft = IntervalRelaxer.Relax(draft, spec, dialect);
         draft = DayRangeRelaxer.Combine(draft, dialect);
         draft = ClauseRelaxer.FillInDecember(draft, spec, dialect);
@@ -35,7 +34,11 @@ internal static class ScheduleRelaxer
         }
 
         var runs = ScheduleDescription.Describe(schedule, namesMidnight: spec.TimeOfDay is not null);
-        string?[] problems = [.. draft.Problems, window.Problem, day.Problem];
+        var years = withoutYear.Problems.Count;
+        string?[] problems =
+        [
+            .. draft.Problems.Take(years), ClauseRelaxer.DescribeWeekdayInRange(spec, day.Rule, dialect), .. draft.Problems.Skip(years), window.Problem, day.Problem
+        ];
 
         return new RelaxedSchedule(schedule, problems.OfType<string>()
             .Select(problem => new ParseWarning(ParseWarningKind.Adjusted, $"{problem} This runs {runs}.")).ToList());

@@ -1,3 +1,4 @@
+using HumanCron.Cron;
 using System.Globalization;
 
 namespace HumanCron.Tests.Cron;
@@ -61,33 +62,70 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     /// <summary>
     /// The dates with a run
     /// </summary>
-    public IReadOnlyList<DateOnly> Dates()
-    {
-        List<DateOnly> dates = [];
-        for (var date = First; date <= Last; date = date.AddDays(1))
-        {
-            if (Counts(date) && IsAllowed(date))
-            {
-                dates.Add(date);
-            }
-        }
-
-        return dates;
-    }
+    public IReadOnlyList<DateOnly> Dates() => [.. EveryDate().Where(date => Counts(date) && IsAllowed(date))];
 
     /// <summary>
     /// How many dates a year when the interval says how often, and a range or weekday only says on which days: every 4 weeks
     /// is 12 or 13 times a year, whatever days it runs on
     /// </summary>
-    public double DatesPerYearByInterval()
+    public double DatesPerYearByInterval(CronDialect dialect)
     {
         var months = Math.Max(1, Days / (365.2425 / 12));
-        var timesInRange = HasRange ? Math.Max(1, RangeLength / Days) : 1;
+        var timesInRange = HasRange ? Math.Max(1, RangeLength / Math.Round(Days)) : 1; // 36 hours become 2 days first
         var isWholeWeeks = Days % 7 < 0.001;
-        return (Months?.Length ?? 12 / months) * timesInRange * (isWholeWeeks ? Weekdays?.Length ?? 1 : 1);
+
+        // Weeks run on all of their weekdays, other intervals on one. A range shorter than a week does not have it in every
+        // month. Unix runs on a date instead, and less than a week is then limited by how often the weekdays occur.
+        var weekdays = isWholeWeeks ? Weekdays?.Length ?? 1 : 1;
+        var isShort = Weekdays is not null && RangeLength is > 0 and < 7;
+        var share = !isShort ? weekdays
+            : dialect.BothDayFieldsMatch ? weekdays * RangeLength / 7d
+            : Days < 7 ? Math.Min(1, RangeLength * Weekdays!.Length / 7d)
+            : Math.Min(weekdays, RangeLength);
+        return (Months?.Length ?? 12 / months) * timesInRange * share;
     }
 
-    public int RangeLength => Clauses.Any(clause => clause.Text.Contains("25th", StringComparison.Ordinal)) ? 12 : 7;
+    /// <summary>
+    /// How many dates a year when some dates are replaced in every month that lacks them
+    /// </summary>
+    /// <param name="isDate">The dates that stay where every year has one of them</param>
+    /// <param name="replaced">How many dates each month has otherwise</param>
+    public double DatesPerYearOrReplaced(Func<DateOnly, bool>? isDate, double replaced)
+    {
+        var months = RunMonths;
+        var dates = isDate is null ? [] : EveryDate().Where(date => months.Contains(date.Month) && isDate(date)).ToList();
+        return dates.Select(date => date.Year).Distinct().Count() == 28 ? dates.Count / 28d : months.Count * replaced;
+    }
+
+    /// <summary>
+    /// The months it runs in, once the interval is one that cron has: every 5 months is January, June and November
+    /// </summary>
+    private IReadOnlyList<int> RunMonths =>
+        Months is not null ? Months
+        : Days > 300 ? [1]
+        : Unit == "month" ? [.. Enumerable.Range(0, 12).Where(month => month % Count == 0).Select(month => month + 1)]
+        : [.. Enumerable.Range(1, 12)];
+
+    public int RangeLength => Clauses.FirstOrDefault(clause => clause.IsRange)?.RangeLength ?? 0;
+
+    public bool Says(params string[] clauses) => Clauses.Any(clause => clauses.Contains(clause.Text));
+
+    /// <summary>
+    /// The longest gap between two dates that the clauses allow in the months it runs in
+    /// </summary>
+    /// <param name="onOneWeekday">Whether only the first of several weekdays counts</param>
+    public int LongestGapOfClauses(bool onOneWeekday)
+    {
+        var months = RunMonths;
+        return LongestGap([.. EveryDate().Where(date =>
+            months.Contains(date.Month) && IsAllowed(date) && (!onOneWeekday || date.DayOfWeek == (Weekdays?[0] ?? date.DayOfWeek)))]);
+    }
+
+    public static int LongestGap(IReadOnlyList<DateOnly> dates) =>
+        dates.Zip(dates.Skip(1), (first, second) => second.DayNumber - first.DayNumber).DefaultIfEmpty(0).Max();
+
+    private static IEnumerable<DateOnly> EveryDate() =>
+        Enumerable.Range(First.DayNumber, Last.DayNumber - First.DayNumber + 1).Select(DateOnly.FromDayNumber);
 
     /// <summary>
     /// The average number of runs on a date with runs
@@ -140,6 +178,8 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
             "week" => week % Count == 0 && (Weekdays is not null || date.DayOfWeek == DayOfWeek.Sunday),
             // Months that are named replace the count, "every 3 months on april 10" is every April 10
             "month" when Months is not null && Count < 12 => NamesDays || date.Day == 1,
+            // 12 months are a year
+            "month" when Months is not null => (date.Year - First.Year) % (Count / 12) == 0 && (NamesDays || date.Day == 1),
             "month" => month % Count == 0 && (NamesDays || date.Day == 1),
             "year" => (date.Year - First.Year) % Count == 0 && (Months is not null || date.Month == 1) && (NamesDays || date.Day == 1),
             _ => true
@@ -151,7 +191,7 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     /// </summary>
     private bool StepsThroughTheRange(DateOnly date, int days)
     {
-        var start = Clauses.Any(clause => clause.Text.Contains("25th", StringComparison.Ordinal)) ? 25 : 1;
+        var start = Clauses.First(clause => clause.IsRange).RangeStart;
         return (date.Day - start + 31) % 31 % days == 0;
     }
 
