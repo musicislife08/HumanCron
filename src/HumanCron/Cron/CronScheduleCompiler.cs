@@ -12,37 +12,40 @@ namespace HumanCron.Cron;
 /// </summary>
 internal static class CronScheduleCompiler
 {
-    /// <summary>Two parts of a phrase can each need other wording, such as the interval and the closing hour</summary>
-    private const int MostCorrections = 3;
-
     public static ParseResult<CronSchedule> Compile(ScheduleSpec spec)
     {
+        spec = IntervalUnits.Simplify(spec);
         if (CompileRules.FindProblem(spec) is not { } refusal)
         {
             return new ParseResult<CronSchedule>.Success(CronScheduleBuilder.Build(spec));
         }
 
-        var suggestions = refusal.Alternatives.Select(Suggest).OfType<string>().Distinct().ToList();
+        var suggestions = refusal.Alternatives.Select(Suggest).OfType<PhraseSuggestion>().ToList();
         var message = suggestions.Count == 0
             ? refusal.Problem
-            : $"{refusal.Problem} {refusal.Lead} {string.Join(" or ", suggestions.Select(phrase => $"\"{phrase}\""))}.";
+            : $"{refusal.Problem} {refusal.Lead} {string.Join(" or ", suggestions.Select(suggestion => $"\"{suggestion.Phrase}\""))}.";
+        var notes = suggestions.Select(suggestion => suggestion.Note).OfType<string>().Distinct();
 
-        return new ParseResult<CronSchedule>.Error(message, ParseErrorReason.NotSupportedByTarget);
+        return new ParseResult<CronSchedule>.Error(
+            string.Join(' ', notes.Prepend(message)), ParseErrorReason.NotSupportedByTarget);
     }
 
     /// <summary>
-    /// A phrase for the alternative, or null unless the phrase reads back as exactly that schedule
+    /// A phrase for the alternative, or null unless the phrase reads back as exactly that schedule.
+    /// An alternative with a problem of its own is corrected once, when a note can say what that changes.
     /// </summary>
-    private static string? Suggest(ScheduleSpec alternative)
+    private static PhraseSuggestion? Suggest(ScheduleSpec alternative)
     {
-        for (var corrections = 0; CompileRules.FindProblem(alternative) is { } refusal; corrections++)
+        string? note = null;
+        if (CompileRules.FindProblem(alternative) is { } refusal)
         {
-            if (corrections == MostCorrections || refusal.LeavesOutAPart || refusal.Alternatives.Count == 0)
+            if (refusal.Note is null || refusal.Alternatives is not [var corrected, ..] || CompileRules.FindProblem(corrected) is not null)
             {
                 return null;
             }
 
-            alternative = refusal.Alternatives[0];
+            alternative = corrected;
+            note = refusal.Note;
         }
 
         var phrase = PhraseWriter.Write(alternative);
@@ -51,7 +54,7 @@ internal static class CronScheduleCompiler
         return new NaturalLanguageParser().Parse(phrase, options) is ParseResult<ScheduleSpec>.Success(var read) &&
                CompileRules.FindProblem(read) is null &&
                CronScheduleBuilder.Build(read).HasSameFireTimes(CronScheduleBuilder.Build(alternative))
-            ? phrase
+            ? new PhraseSuggestion(phrase, note)
             : null;
     }
 }

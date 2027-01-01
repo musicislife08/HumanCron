@@ -14,4 +14,9 @@ internal sealed record DaysOfWeek(IReadOnlyList<DayOfWeek> Days) : DayRule
         Enumerable.Range(1, DateTime.DaysInMonth(year, month))
             .Where(day => Days.Contains(new DateOnly(year, month, day).DayOfWeek))
             .ToList();
+
+    // Records compare lists by reference, so the weekdays are compared here.
+    public bool Equals(DaysOfWeek? other) => other is not null && Days.SequenceEqual(other.Days);
+
+    public override int GetHashCode() => Days.Aggregate(0, HashCode.Combine);
 }

@@ -17,6 +17,7 @@ namespace HumanCron.Validation;
 /// </summary>
 internal static class TightestGapCalculator
 {
+    /// <summary>The years to measure when a schedule does not name its only year</summary>
     private const int FirstYear = 2000;
     private const int LastYear = 2428;
 
@@ -97,12 +98,14 @@ internal static class TightestGapCalculator
     /// </summary>
     private static IEnumerable<int> RunDays(CronSchedule schedule)
     {
-        var dates = schedule.FireDates(FirstYear, LastYear);
+        var firstYear = schedule.Year ?? FirstYear;
+        var lastYear = schedule.Year ?? LastYear;
+        var dates = schedule.FireDates(firstYear, lastYear);
         if (schedule.Day is NearestWeekday nearest)
         {
             // Quartz runs the weekday nearest the 31st on the last weekday of shorter months, Hangfire skips
             // them. Counting those runs for every scheduler can only make the gap shorter.
-            dates = dates.Concat((schedule with { Day = new LastWeekday() }).FireDates(FirstYear, LastYear)
+            dates = dates.Concat((schedule with { Day = new LastWeekday() }).FireDates(firstYear, lastYear)
                 .Where(date => DateTime.DaysInMonth(date.Year, date.Month) < nearest.Day)).Order();
         }
 

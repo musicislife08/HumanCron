@@ -8,16 +8,14 @@ namespace HumanCron.Cron;
 /// </summary>
 /// <param name="Problem">What failed, as a full sentence</param>
 /// <param name="Lead">The words before the suggested phrase, such as "If that is fine, use"</param>
-/// <param name="Alternatives">
-/// Schedules to suggest. One that is refused itself is replaced by its own first alternative.
-/// </param>
+/// <param name="Alternatives">Schedules to suggest</param>
 internal sealed record CompileRefusal(string Problem, string Lead, IReadOnlyList<ScheduleSpec> Alternatives)
 {
     /// <summary>
-    /// True when each alternative leaves out something the phrase says. The message explains that, so these
-    /// alternatives must not appear under the message of another problem.
+    /// What the first alternative changes, as a full sentence that can follow the message of another problem.
+    /// Without it, the alternative is never used there, because the user would not see what differs.
     /// </summary>
-    public bool LeavesOutAPart { get; init; }
+    public string? Note { get; init; }
 
     public static CompileRefusal WithoutSuggestion(string problem) => new(problem, "", []);
 }

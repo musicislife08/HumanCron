@@ -34,6 +34,10 @@ public class CronScheduleGapTests
     [TestCase("every month on last day", "28.00:00:00")]
     [TestCase("every year", "365.00:00:00")]
     [TestCase("every year on february 29", "1461.00:00:00")]
+    [TestCase("every day in year 2500", "1.00:00:00")]
+    [TestCase("every day in year 1900", "1.00:00:00")]
+    [TestCase("every day at hours 0,23 in year 2500", "01:00:00")]
+    [TestCase("every month on weekday nearest the 31st in year 2500", "28.00:00:00")]
     public void Gap(string phrase, string expected) =>
         Assert.That(TightestGapCalculator.Calculate(Compiling.Accept(phrase)), Is.EqualTo(TimeSpan.Parse(expected)));
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -11,4 +12,9 @@ namespace HumanCron.Cron;
 internal sealed record ValueList(IReadOnlyList<int> Listed) : CronField
 {
     public override IReadOnlyList<int> Values(int min, int max) => Listed.Distinct().Order().ToList();
+
+    // Records compare lists by reference, so the values are compared here.
+    public bool Equals(ValueList? other) => other is not null && Listed.SequenceEqual(other.Listed);
+
+    public override int GetHashCode() => Listed.Aggregate(0, HashCode.Combine);
 }

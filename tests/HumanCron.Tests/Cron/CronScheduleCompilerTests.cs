@@ -152,7 +152,10 @@ public class CronScheduleCompilerTests
     }
 
     [TestCase("every 59 minutes", "every hour")]
-    [TestCase("every 120 minutes", "every 2 hours")]
+    [TestCase("every 168 hours", "every week")]
+    [TestCase("every 16 hours at 3pm", "every day at 3pm")]
+    [TestCase("every 45 minutes at 9:20am", "every hour at 9:20am")]
+    [TestCase("every 40 minutes at 9:20am", "every hour at 9:20am")]
     [TestCase("every 48 hours", "every 2 days between the 1st and 31st of each month")]
     [TestCase("every 30 days", "every month")]
     [TestCase("every 45 days at 9am", "every 2 months at 9am")]
@@ -171,6 +174,9 @@ public class CronScheduleCompilerTests
     [TestCase("every 2 weeks on monday,thursday")]
     [TestCase("every 2 days on monday")]
     [TestCase("every 5 years")]
+    [TestCase("every 1000 minutes between 9am and 5pm")]
+    [TestCase("every 2 years on last friday")]
+    [TestCase("every week between the 1st and 15th")]
     public void Refusal_WithoutAGoodAlternative_SuggestsNothing(string phrase) =>
         Assert.That(Compiling.Suggestions(Compiling.Refuse(phrase)), Is.Empty);
 
@@ -179,6 +185,13 @@ public class CronScheduleCompilerTests
     [TestCase("every hour between 9am and 5pm at minutes 0", new[] { 9, 10, 11, 12, 13, 14, 15, 16, 17 })]
     public void ClockWindow_IsValidWhenNothingRunsAfterIt(string phrase, int[] hours) =>
         Assert.That(Compiling.Accept(phrase).Hours.Values(0, 23), Is.EqualTo(hours));
+
+    [Test]
+    public void UnevenIntervalInAClockWindow_SaysThatTheLastHourIsLeftOut() =>
+        Assert.That(Compiling.Refuse("every 45 minutes between 9am and 5pm"), Is.EqualTo(
+            "This scheduler cannot run something every 45 minutes, because it starts counting again each hour. If that is fine, " +
+            "use \"every 45 minutes between 0 and 59 of each hour between hours 9 and 16\". " +
+            "This leaves out the last hour, because it would also run at 5:45pm."));
 
     [TestCase("every 15 minutes between 10pm and 6am", "6:15am", "every 15 minutes between hours 22 and 5")]
     [TestCase("every 15 minutes between 10pm and 12am", "12:15am", "every 15 minutes between hours 22 and 23")]
@@ -230,16 +243,84 @@ public class CronScheduleCompilerTests
     public void LastDayOfTheYear_NeedsAMonth(string phrase) =>
         Assert.That(Compiling.Suggestions(Compiling.Refuse(phrase)), Is.EqualTo(new[] { $"{phrase} in december", $"{phrase} in january" }));
 
+    [TestCase("every 12 months on last day", "on last day")]
+    [TestCase("every 12 months on last friday at 9am", "on last friday")]
+    [TestCase("every 12 months on last weekday", "on last weekday")]
+    [TestCase("every 12 months on 3rd to last day", "on 3rd to last day")]
+    public void LastDayEveryTwelveMonths_NeedsAMonthLikeEveryYear(string phrase, string day)
+    {
+        var message = Compiling.Refuse(phrase);
+        Assert.That(message, Does.StartWith($"\"every 12 months\" and \"{day}\" do not say which month to run in."));
+        Assert.That(Compiling.Suggestions(message), Is.EqualTo(new[]
+        {
+            phrase.Replace(day, $"{day} in december"), phrase.Replace(day, $"{day} in january")
+        }));
+    }
+
+    [TestCase("every 120 minutes", "every 2 hours")]
+    [TestCase("every 180 seconds", "every 3 minutes")]
+    [TestCase("every 720 minutes", "every 12 hours")]
+    [TestCase("every 120 minutes at 2pm", "every 2 hours at 2pm")]
+    [TestCase("every 360 minutes at 2:20pm on monday", "every 6 hours at 2:20pm on monday")]
+    [TestCase("every 180 seconds at 9:05am", "every 3 minutes at 9:05am")]
+    [TestCase("every 120 minutes between 9am and 5pm", "every 2 hours between 9am and 5pm")]
+    [TestCase("every 180 minutes between hours 22 and 6", "every 3 hours between hours 22 and 6")]
+    [TestCase("every 180 seconds between minutes 0 and 30", "every 3 minutes between minutes 0 and 30")]
+    public void IntervalOfAWholeLargerUnit_IsThatUnit(string phrase, string same) =>
+        Assert.That(Compiling.Accept(phrase), Is.EqualTo(Compiling.Accept(same)));
+
+    /// <summary>
+    /// The parser allows at most 1000, so these can only come from other code
+    /// </summary>
+    [TestCase(1440, IntervalUnit.Minutes, "every day")]
+    [TestCase(7200, IntervalUnit.Seconds, "every 2 hours")]
+    [TestCase(86400, IntervalUnit.Seconds, "every day")]
+    public void LongIntervalOfAWholeLargerUnit_IsThatUnit(int interval, object unit, string same) =>
+        Assert.That(Compiling.Accept(Spec(interval, (IntervalUnit)unit)), Is.EqualTo(Compiling.Accept(same)));
+
+    private static IEnumerable<ScheduleSpec> IntervalsThatSkipAChosenField()
+    {
+        yield return Spec(1440, IntervalUnit.Minutes) with { HourStart = 9, HourEnd = 17 };
+        yield return Spec(1440, IntervalUnit.Minutes) with { HourList = [9, 17] };
+        yield return Spec(120, IntervalUnit.Minutes) with { MinuteList = [0, 30] };
+        yield return Spec(7200, IntervalUnit.Seconds) with { MinuteStart = 0, MinuteEnd = 30 };
+    }
+
+    /// <summary>
+    /// "every day between hours 9 and 17" runs every hour, so 1440 minutes must not become that
+    /// </summary>
+    [TestCaseSource(nameof(IntervalsThatSkipAChosenField))]
+    public void IntervalLongerThanAChosenField_IsRefused(object spec) => Compiling.Refuse((ScheduleSpec)spec);
+
+    [TestCase("every 48 hours", "every 2 days")]
+    [TestCase("every 24 months", "every 2 years")]
+    [TestCase("every 7 days", "every 7 days")]
+    public void IntervalOfSeveralDaysOrYears_StaysRefused(string phrase, string same) =>
+        Assert.That(Compiling.Suggestions(Compiling.Refuse(phrase)), Is.EqualTo(Compiling.Suggestions(Compiling.Refuse(same))));
+
+    private static ScheduleSpec Spec(int interval, IntervalUnit unit) =>
+        new() { Interval = interval, Unit = unit, TimeZone = DateTimeZone.Utc };
+
+    [Test]
+    public void Equality_ComparesTheWrittenForm()
+    {
+        var first = Compiling.Accept("every monday,friday at hours 9,12");
+        var second = Compiling.Accept("every friday,monday at hours 9,12");
+        Assert.That(first, Is.EqualTo(second));
+        Assert.That(first.GetHashCode(), Is.EqualTo(second.GetHashCode()));
+        Assert.That(Compiling.Accept("every hour at minutes 0,30"), Is.Not.EqualTo(Compiling.Accept("every 30 minutes")));
+        Assert.That(Compiling.Accept("every monday,friday"), Is.Not.EqualTo(Compiling.Accept("every monday,thursday")));
+    }
+
     [TestCase("every 5 minutes between minutes 0 and 30 at 2pm", "every 5 minutes between 0 and 30 of each hour at hours 14")]
     [TestCase("every hour at 2pm at minutes 15,45", "every hour at hours 14 at minutes 15,45")]
-    [TestCase("every week between the 1st and 15th", "every day between the 1st and 15th")]
     public void PartWithoutAnyEffect_IsRefused(string phrase, string suggestion) =>
         Assert.That(Compiling.Suggestions(Compiling.Refuse(phrase)), Is.EqualTo(new[] { suggestion }));
 
     private static readonly string[] Intervals =
     [
         "every second", "every 45 seconds", "every 420 seconds", "every minute", "every 5 minutes", "every 45 minutes", "every 90 minutes",
-        "every 1000 minutes", "every hour", "every 6 hours", "every 5 hours", "every 19 hours", "every 36 hours", "every 168 hours",
+        "every 120 minutes", "every 1000 minutes", "every hour", "every 6 hours", "every 5 hours", "every 16 hours", "every 19 hours", "every 36 hours", "every 168 hours",
         "every 1000 hours", "every day", "every 2 days", "every 14 days", "every 24 days", "every 100 days", "every 1000 days",
         "every week", "every 2 weeks", "every 4 weeks", "every 52 weeks", "every monday", "every month", "every 3 months", "every 5 months",
         "every 10 months", "every 12 months", "every 30 months", "every year", "every 2 years", "every 1000 years"
@@ -247,7 +328,7 @@ public class CronScheduleCompilerTests
 
     private static readonly string[] Clauses =
     [
-        "", "on monday", "on monday,friday", "on weekdays", "at 9am", "at 9:10am", "at minutes 0,30", "between minutes 10 and 20",
+        "", "on monday", "on monday,friday", "on weekdays", "at 9am", "at 9:10am", "at 3:50pm", "at minutes 0,30", "between minutes 10 and 20",
         "between 45 and 15 of each hour", "at hours 9,17", "between hours 9 and 17", "between 9am and 5pm", "between 10pm and 6am",
         "between 9am and 9am", "on the 15th", "on the 1st and 31st", "between the 1st and 7th", "between the 25th and 5th", "on last day",
         "on day before last", "on 29th to last day", "on last weekday", "on last friday", "on 5th monday", "on weekday nearest the 31st",
@@ -255,7 +336,19 @@ public class CronScheduleCompilerTests
     ];
 
     /// <summary>
-    /// Nothing throws, and everything a message suggests works
+    /// Messages that offer a choice, or keep only one part of the phrase, and say so. Their suggestions can run
+    /// at another rate. Every other suggestion must run about as often as the phrase asks.
+    /// </summary>
+    private static readonly string[] ChoicesThatChangeTheRate =
+    [
+        "Use only one of them, for example", // a day of the month or a weekday
+        "Use for example", // which weekday, day or month is meant
+        "To run only then, use", // only in the hour of the time
+        "To run in those months only, use" // the chosen months instead of the interval
+    ];
+
+    /// <summary>
+    /// Nothing throws, everything a message suggests works, and it runs at most twice or half as often as asked
     /// </summary>
     [TestCaseSource(nameof(Intervals))]
     public void EveryCombination_CompilesOrSuggestsSomethingThatDoes(string interval)
@@ -274,7 +367,11 @@ public class CronScheduleCompilerTests
                 var suggestions = Compiling.Suggestions(error.Message);
                 foreach (var suggestion in suggestions)
                 {
-                    Compiling.Accept(suggestion);
+                    var schedule = Compiling.Accept(suggestion);
+                    if (!ChoicesThatChangeTheRate.Any(error.Message.Contains))
+                    {
+                        Assert.That(RunRate.Of(schedule) / RunRate.Asked(spec), Is.InRange(0.5, 2), $"'{phrase}': {error.Message}");
+                    }
                 }
 
                 // A quoted phrase at the end of a message is always a suggestion, so none was missed above

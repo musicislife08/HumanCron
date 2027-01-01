@@ -1,5 +1,6 @@
 using HumanCron.Cron.Days;
 using HumanCron.Models.Internal;
+using HumanCron.Utilities;
 using NodaTime;
 using System;
 using System.Collections.Generic;
@@ -29,14 +30,16 @@ internal static class IntervalAdvice
         (from unit in Enum.GetValues<IntervalUnit>()
             from interval in Enumerable.Range(1, 30)
             let spec = new ScheduleSpec { Interval = interval, Unit = unit, TimeZone = DateTimeZone.Utc }
-            where CompileRules.IsEven(spec) && !CountsWholeLargerUnits(spec)
+            where CompileRules.IsEven(spec) && !IntervalUnits.CountsWholeLargerUnits(spec)
             select spec).ToList();
 
     public static CompileRefusal Refuse(ScheduleSpec spec)
     {
-        var simplest = InLargestUnit(spec);
-        var isSame = CompileRules.IsEven(simplest);
-        var reason = (isSame ? spec : simplest).Unit switch
+        var simplest = IntervalUnits.InLargestUnit(spec);
+
+        // 7 days are a week, but that also picks the weekday, so it is only suggested.
+        var isWeekly = simplest is { Unit: IntervalUnit.Weeks, Interval: 1 };
+        var reason = (isWeekly ? IntervalUnit.Days : simplest.Unit) switch
         {
             IntervalUnit.Seconds => "it starts counting again each minute",
             IntervalUnit.Minutes => "it starts counting again each hour",
@@ -48,9 +51,9 @@ internal static class IntervalAdvice
         };
         var problem = $"This scheduler cannot run something {PhraseWriter.Interval(spec)}, because {reason}.";
 
-        if (isSame)
+        if (isWeekly)
         {
-            return new CompileRefusal(problem, Same, [WithInterval(spec, simplest)]);
+            return new CompileRefusal(problem, Same, [simplest]);
         }
 
         if (simplest.Unit == IntervalUnit.Weeks)
@@ -58,39 +61,15 @@ internal static class IntervalAdvice
             return new CompileRefusal(problem, Closest, WeeksAlternative(simplest));
         }
 
-        return RunsAboutAsOften(simplest)
-            ? new CompileRefusal(problem, Restarts, StepAlternative(simplest))
-            : new CompileRefusal(problem, Closest, ClosestInterval(simplest, EvenIntervals));
-    }
-
-    /// <summary>
-    /// 120 minutes is 2 hours, 14 days is 2 weeks
-    /// </summary>
-    private static ScheduleSpec InLargestUnit(ScheduleSpec spec)
-    {
-        while (CountsWholeLargerUnits(spec))
+        if (!RunsAboutAsOften(simplest))
         {
-            spec = WithInterval(spec, spec with
-            {
-                Interval = spec.Interval / CountInLargerUnit(spec.Unit)!.Value,
-                Unit = spec.Unit == IntervalUnit.Months ? IntervalUnit.Years : spec.Unit + 1
-            });
+            return new CompileRefusal(problem, Closest, ClosestInterval(simplest, EvenIntervals));
         }
 
-        return spec;
+        return CollapsesToOneValue(simplest)
+            ? new CompileRefusal(problem, Closest, [IntervalUnits.WithInterval(simplest, 1, simplest.Unit + 1)])
+            : new CompileRefusal(problem, Restarts, StepAlternative(simplest));
     }
-
-    private static bool CountsWholeLargerUnits(ScheduleSpec spec) =>
-        CountInLargerUnit(spec.Unit) is { } count && spec.Interval % count == 0;
-
-    private static int? CountInLargerUnit(IntervalUnit unit) => unit switch
-    {
-        IntervalUnit.Seconds or IntervalUnit.Minutes => 60,
-        IntervalUnit.Hours => 24,
-        IntervalUnit.Days => 7,
-        IntervalUnit.Months => 12,
-        _ => null // weeks do not fit months evenly
-    };
 
     /// <summary>
     /// Whether cron's own step, which restarts in every hour, day, month or year, is close to the interval
@@ -109,6 +88,17 @@ internal static class IntervalAdvice
         return size is { } values && spec.Interval < values &&
                Math.Ceiling((double)values / spec.Interval) * spec.Interval / values <= LargestStepRatio;
     }
+
+    /// <summary>
+    /// "every 16 hours at 3pm" has no second run before midnight, so cron's step would be a daily run in
+    /// wording that hides it
+    /// </summary>
+    private static bool CollapsesToOneValue(ScheduleSpec spec) => spec.TimeOfDay is { } time && spec.Unit switch
+    {
+        IntervalUnit.Minutes => time.Minute % spec.Interval + spec.Interval > 59,
+        IntervalUnit.Hours => time.Hour % spec.Interval + spec.Interval > 23,
+        _ => false
+    };
 
     /// <summary>
     /// The range wording, which says that the count restarts. A time becomes the first value of the range.
@@ -178,8 +168,19 @@ internal static class IntervalAdvice
     private static IReadOnlyList<ScheduleSpec> ClosestInterval(ScheduleSpec spec, IEnumerable<ScheduleSpec> candidates)
     {
         var closest = candidates.OrderBy(even => Ratio(spec, even)).ThenByDescending(Days).First();
-        return Ratio(spec, closest) <= LargestIntervalRatio ? [WithInterval(spec, closest)] : [];
+        var alternative = IntervalUnits.WithInterval(spec, closest.Interval, closest.Unit);
+
+        // "every month between the 1st and 7th" runs every day of the range, not once a month
+        var runsOnEachDay = spec.Unit < IntervalUnit.Months && closest.Unit >= IntervalUnit.Months && DayRuleReader.OfMonth(spec).Count > 0;
+
+        return Ratio(spec, closest) <= LargestIntervalRatio && !HasRoomForOneRun(alternative) && !runsOnEachDay ? [alternative] : [];
     }
+
+    /// <summary>
+    /// "every 12 hours between hours 9 and 17" runs once a day, which its wording hides
+    /// </summary>
+    private static bool HasRoomForOneRun(ScheduleSpec spec) =>
+        spec is { HourStep: { } step, HourStart: { } start, HourEnd: { } end } && RangeValues.Expand(start, end, step, 24).Count == 1;
 
     private static double Ratio(ScheduleSpec first, ScheduleSpec second) =>
         Math.Max(Days(first), Days(second)) / Math.Min(Days(first), Days(second));
@@ -194,20 +195,4 @@ internal static class IntervalAdvice
         IntervalUnit.Months => DaysPerYear / 12,
         _ => DaysPerYear
     };
-
-    /// <summary>
-    /// The same schedule at another interval, which also steps through a range of its own unit
-    /// </summary>
-    private static ScheduleSpec WithInterval(ScheduleSpec spec, ScheduleSpec interval)
-    {
-        var changed = spec with { Interval = interval.Interval, Unit = interval.Unit };
-        return changed switch
-        {
-            { Interval: 1 } => changed,
-            { Unit: IntervalUnit.Minutes, MinuteStart: not null } => changed with { MinuteStep = changed.Interval },
-            { Unit: IntervalUnit.Hours, HourStart: not null } => changed with { HourStep = changed.Interval },
-            { Unit: IntervalUnit.Days, DayStart: not null } => changed with { DayStep = changed.Interval },
-            _ => changed
-        };
-    }
 }

@@ -88,9 +88,9 @@ internal static class CompileRules
         IntervalUnit.Seconds => spec.SecondList is { Count: > 0 } || spec.Second.HasValue ||
                                 (spec.SecondStart.HasValue && spec.SecondStep != spec.Interval),
         IntervalUnit.Minutes => spec.MinuteList is { Count: > 0 } ||
-                                (spec.MinuteStart.HasValue && spec.MinuteStep != spec.Interval),
+                                (spec.MinuteStart.HasValue && (spec.MinuteStep != spec.Interval || spec.Interval > 59)),
         IntervalUnit.Hours => spec.HourList is { Count: > 0 } ||
-                              (spec.HourStart.HasValue && spec.HourStep != spec.Interval),
+                              (spec.HourStart.HasValue && (spec.HourStep != spec.Interval || spec.Interval > 23)),
         IntervalUnit.Days => spec.DayStart.HasValue && spec.DayStep != spec.Interval,
         _ => false
     };
@@ -111,16 +111,11 @@ internal static class CompileRules
 
             return FindWeekOfMonth(spec) is { } nth
                 ? new CompileRefusal(problem, "Use", [nth])
-                : new CompileRefusal(problem, "Use only one of them, for example", [WithoutWeekdays(Daily(spec)), WithoutDay(spec)])
-                {
-                    LeavesOutAPart = true
-                };
+                : new CompileRefusal(problem, "Use only one of them, for example", [WithoutWeekdays(Daily(spec)), WithoutDay(spec)]);
         }
 
         return spec.Unit == IntervalUnit.Weeks
-            ? new CompileRefusal(
-                $"\"{PhraseWriter.Interval(spec)}\" and \"{day}\" both say which day to run.",
-                "Use", spec.Interval == 1 ? [Daily(spec)] : []) { LeavesOutAPart = true }
+            ? CompileRefusal.WithoutSuggestion($"\"{PhraseWriter.Interval(spec)}\" and \"{day}\" both say which day to run.")
             : null;
     }
 
@@ -163,24 +158,29 @@ internal static class CompileRules
                 single is null ? [] : [single with { NthOccurrence = 1 }, single with { IsLastDayOfWeek = true }]);
         }
 
-        if (spec.Unit == IntervalUnit.Months)
+        if (spec.Unit == IntervalUnit.Months && PhraseWriter.Day(spec) is null && PhraseWriter.Months(spec) is { } months)
         {
-            return PhraseWriter.Day(spec) is null && PhraseWriter.Months(spec) is { } months
-                ? new CompileRefusal(
-                    $"\"{interval}\" and \"{months}\" do not say which day to run.",
-                    "Use for example",
-                    [spec with { Interval = 1, DayOfMonth = 1 }, spec with { Interval = 1, Unit = IntervalUnit.Days }])
-                : null;
+            return new CompileRefusal(
+                $"\"{interval}\" and \"{months}\" do not say which day to run.",
+                "Use for example",
+                [spec with { Interval = 1, DayOfMonth = 1 }, spec with { Interval = 1, Unit = IntervalUnit.Days }]);
         }
 
         // Cron fills in January, but the last day of the year is in December.
-        return spec.Month is MonthSpecifier.None && DayRuleReader.OfMonth(spec) is [LastDay or LastWeekday or LastDayOfWeek]
+        return IsYearly(spec) && spec.Month is MonthSpecifier.None &&
+               DayRuleReader.OfMonth(spec) is [LastDay or LastWeekday or LastDayOfWeek]
             ? new CompileRefusal(
                 $"\"{interval}\" and \"{PhraseWriter.Day(spec)}\" do not say which month to run in.",
                 "Use for example",
                 [spec with { Month = new MonthSpecifier.Single(12) }, spec with { Month = new MonthSpecifier.Single(1) }])
             : null;
     }
+
+    /// <summary>
+    /// 12 months are a year
+    /// </summary>
+    private static bool IsYearly(ScheduleSpec spec) =>
+        spec.Unit == IntervalUnit.Years || (spec.Unit == IntervalUnit.Months && spec.Interval % 12 == 0);
 
     /// <summary>
     /// A time sets the hour of a day, or where an interval starts counting. Next to chosen hours or minutes
@@ -212,7 +212,7 @@ internal static class CompileRules
     /// "every 3 months on april 10": the interval and the month each choose the months
     /// </summary>
     private static CompileRefusal? FindMonthsChosenTwice(ScheduleSpec spec) =>
-        spec is { Unit: IntervalUnit.Months, Interval: > 1 } && spec.Interval % 12 != 0 && PhraseWriter.Months(spec) is { } months
+        spec is { Unit: IntervalUnit.Months, Interval: > 1 } && !IsYearly(spec) && PhraseWriter.Months(spec) is { } months
             ? new CompileRefusal(
                 $"\"{PhraseWriter.Interval(spec)}\" and \"{months}\" both say which months to run in.",
                 "To run in those months only, use", [spec with { Interval = 1 }])
@@ -275,6 +275,9 @@ internal static class CompileRules
                 $"This scheduler would also run at {PhraseText.Time(time)}, because it can only stop at the end of an hour.",
                 "To leave out the last hour, use",
                 start == end ? [] : [spec with { HourEnd = (end + 23) % 24, EndsOnTheHour = false }])
+            {
+                Note = $"This leaves out the last hour, because it would also run at {PhraseText.Time(time)}."
+            }
             : null;
     }
 
