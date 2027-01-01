@@ -57,15 +57,16 @@ internal static class DayRangeRelaxer
         var measure = new DayRangeMeasure(range, schedule);
         var everyFew = !inWeeks && step is { } few && few < range.Dates.Count ? DayRangeCandidates.EveryFew(spec, few) : null;
         IReadOnlyList<int> weeks = !inWeeks ? [] : step is not null && spec.Interval > 1 ? [1, 1 + spec.Interval] : [1]; // every 2 weeks are weeks 1 and 3
-        if (range.Weekdays.Count == 0)
-        {
-            return Closest(relaxed, range, measure, Math.Max(measure.MonthsWithDay, measure.AllowedDays / days), weeks, everyFew, false, dialect);
-        }
 
         // Days count from the start of the range: 3 days from the 1st to the 7th are the 1st, 4th and 7th
         if (everyFew is not null)
         {
-            return Closest(relaxed, range, measure, measure.Count(everyFew), weeks, everyFew, true, dialect);
+            return Closest(relaxed, range, measure, measure.Count(everyFew), weeks, everyFew, range.Weekdays.Count > 0, dialect);
+        }
+
+        if (range.Weekdays.Count == 0)
+        {
+            return Closest(relaxed, range, measure, Math.Max(measure.MonthsWithDay, measure.AllowedDays / days), weeks, null, false, dialect);
         }
 
         // Weeks run on all of their weekdays, days on one
@@ -108,7 +109,8 @@ internal static class DayRangeRelaxer
         List<DayCandidate> all = [];
         if (exact is DaysOfMonth || (exact is not null && dialect.BothDayFieldsMatch))
         {
-            all.Add(new DayCandidate(exact));
+            // The whole month reads better as every 3 days, like the interval without a range
+            all.Add(new DayCandidate(exact is DaysOfMonth { Days: Step { Start: 1, End: 31 } whole } ? new DaysOfMonth(whole with { End = null }) : exact));
         }
 
         if (dialect.BothDayFieldsMatch)

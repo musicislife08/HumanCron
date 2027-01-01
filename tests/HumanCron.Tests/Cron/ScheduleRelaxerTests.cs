@@ -326,6 +326,15 @@ public class ScheduleRelaxerTests
     public void RangeAcrossTheEndOfAMonth_RunsInEveryNamedMonth(string phrase, string unix, string both) => AssertCron(phrase, unix, both);
 
     /// <summary>
+    /// The interval becomes whole days first, and then steps through the whole range: 36 hours are 2 days, 60 hours are 3
+    /// </summary>
+    [TestCase("every 36 hours between the 15th and 31st", "0 0 15-31/2 * *")]
+    [TestCase("every 36 hours between the 20th and 31st", "0 0 20-31/2 * *")]
+    [TestCase("every 60 hours between the 1st and 31st", "0 0 */3 * *")]
+    [TestCase("every 36 hours between the 25th and 5th", "0 0 2,4,25,27,29,31 * *")]
+    public void HoursInARange_StepLikeWholeDays(string phrase, string cron) => AssertCron(phrase, cron, cron);
+
+    /// <summary>
     /// January 2027 has no Monday from the 1st to the 3rd, so there is no rate to compare with
     /// </summary>
     [Test]

@@ -72,7 +72,7 @@ internal sealed record RelaxedException(string Reason, Func<AskedPhrase, CronDia
             { DatesPerYear = (phrase, dialect) => phrase.DatesPerYearByInterval(dialect) },
         new("the interval is relaxed first and then runs in the range, at least once in each of its months",
             (phrase, _) => phrase.HasRange && phrase.Unit is "hour" or "day" or "week" && phrase.Days > 1 &&
-                           (phrase.Unit == "week" || Math.Round(phrase.Days) >= phrase.RangeLength) &&
+                           (phrase.Unit == "week" || phrase.WholeDays >= phrase.RangeLength) &&
                            // every 24 days of the range is its first day, where every year has that one
                            (phrase.Unit == "week" || phrase.Days % 1 > 0.001 || phrase.Weekdays is not null || !phrase.StepRunsEveryYear) &&
                            // every Monday of the range is what it says

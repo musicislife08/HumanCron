@@ -39,7 +39,12 @@ public class RelaxedSweepTests
     /// </summary>
     private const string OnlyWithRanges = "every 5 days";
 
-    private static readonly string[] Intervals = [.. PhraseCombinations.Intervals, "every 3 days", OnlyWithRanges];
+    /// <summary>
+    /// Only for <see cref="Triples"/> without a weekday, where hours count as whole days
+    /// </summary>
+    private const string OnlyWithoutWeekdays = "every 60 hours";
+
+    private static readonly string[] Intervals = [.. PhraseCombinations.Intervals, "every 3 days", OnlyWithRanges, OnlyWithoutWeekdays];
 
     /// <summary>
     /// A weekday, a range of days and months together: only three clauses show a weekday or a date that is missing in some
@@ -60,7 +65,12 @@ public class RelaxedSweepTests
     private static readonly string[][] Combinations =
         [.. from first in Clauses from second in Clauses select new[] { first, second }, .. Triples];
 
-    private static string[][] CombinationsOf(string interval) => interval == OnlyWithRanges ? Triples : Combinations;
+    private static string[][] CombinationsOf(string interval) => interval switch
+    {
+        OnlyWithRanges => Triples,
+        OnlyWithoutWeekdays => [.. Triples.Where(clauses => clauses[0] == "")],
+        _ => Combinations
+    };
 
     private static ScheduleSpec? Parse(string phrase) =>
         new NaturalLanguageParser().Parse(phrase, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc, Mode = TranslationMode.Relaxed })
@@ -327,7 +337,7 @@ public class RelaxedSweepTests
         return asked.Count == 1 || size % asked.Count == 0 || asked.Count % size == 0 && size > 1 && asked.Days < 1.01 ||
                (asked.Unit is "minute" or "hour" && asked.Clauses.Any(clause => clause.Text.StartsWith("between", StringComparison.Ordinal) &&
                                                                               (asked.Unit == "hour" ? clause.Hours : clause.Minutes) is not null)) ||
-               (asked.HasRange && runs.Dates.SequenceEqual(asked.Dates()));
+               (asked.HasRange && asked.Days % 1 < 0.001 && runs.Dates.SequenceEqual(asked.Dates())); // 36 hours always change
     }
 
     /// <summary>

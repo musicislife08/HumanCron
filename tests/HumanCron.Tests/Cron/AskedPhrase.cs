@@ -45,6 +45,9 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
         _ => 365.2425
     };
 
+    /// <summary>The interval in whole days, for one of more than a day: 36 hours are 2 days, 60 hours are 3</summary>
+    public int WholeDays => (int)Math.Round(Days, MidpointRounding.AwayFromZero);
+
     public static AskedPhrase Read(string interval, params string[] texts)
     {
         var words = interval.Split(' ');
@@ -101,7 +104,7 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
 
         // Once in each month that has a day of the range. 36 hours become 2 days first.
         var monthsInRange = CountMonths(allowed);
-        return Math.Max(monthsInRange, allowed.Count / Math.Round(Days)) / 28d / months * weekdays;
+        return Math.Max(monthsInRange, (double)allowed.Count / WholeDays) / 28d / months * weekdays;
     }
 
     /// <summary>
@@ -133,7 +136,7 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     public double DatesPerYearInSteps(CronDialect dialect)
     {
         var range = Clauses.First(clause => clause.IsRange);
-        var step = this with { Count = (int)Math.Round(Days), Unit = "day" };
+        var step = this with { Count = WholeDays, Unit = "day" };
         if (step.Count >= RangeLength)
         {
             return RangeLength >= 7 ? MonthsPerYear : DatesPerYearOrReplaced(
@@ -287,6 +290,8 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
             // Whole weeks on a weekday count from that weekday
             "hour" or "day" when Weekdays is not null && Days % 7 < 0.001 => week % (int)Math.Round(Days / 7) == 0,
             "hour" when HasRange && Count % 24 == 0 => StepsThroughTheRange(date, Count / 24),
+            // Hours become whole days first, with a weekday in DatesPerYearInSteps: 36 hours are 2 days, 60 hours are 3
+            "hour" when HasRange && Weekdays is null && Count > 24 && WholeDays < RangeLength => StepsThroughTheRange(date, WholeDays),
             "hour" when Count >= 24 => day * 24 / Count != (day * 24 + 23) / Count || day * 24 % Count == 0,
             "day" when HasRange => StepsThroughTheRange(date, Count),
             "day" => day % Count == 0,
