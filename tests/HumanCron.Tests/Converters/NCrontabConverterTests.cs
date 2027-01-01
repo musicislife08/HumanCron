@@ -213,16 +213,20 @@ public class NCrontabConverterTests
         Assert.That(result is ParseResult<string>.Error error ? error.Message : ((ParseResult<string>.Success)result).Value, Does.Contain(text));
     }
 
-    [Test]
-    public void ToNaturalLanguage_Invalid7FieldCron_ReturnsError()
-    {
-        // Act - Try to parse 7-field Quartz cron (has year field)
-        var result = _converter.ToNaturalLanguage("0 0 14 * * ? 2025");
+    [TestCase("* * * *", 4)]
+    [TestCase("0 0 14 * * ? 2025", 7)] // Quartz cron with a year
+    public void ToNaturalLanguage_OtherFieldCounts_AreRefused(string cron, int fields) => Assert.That(
+        _converter.ToNaturalLanguage(cron),
+        Is.EqualTo(new ParseResult<string>.Error(
+            $"NCrontab expressions must have 6 fields, or 5 without seconds (got {fields}). Format: second minute hour day month dayOfWeek",
+            ParseErrorReason.NotUnderstood)));
 
-        // Assert - Should fail because NCrontab expects exactly 6 fields
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
-        var error = (ParseResult<string>.Error)result;
-        Assert.That(error.Message, Does.Contain("must have 6 fields"));
+    [Test]
+    public void ToNCrontab_AlwaysWritesTheSeconds()
+    {
+        var text = (ParseResult<string>.Success)_converter.ToNaturalLanguage("*/15 * * * *");
+
+        Assert.That(((ParseResult<string>.Success)_converter.ToNCrontab(text.Value)).Value, Is.EqualTo("0 */15 * * * *"));
     }
 
     #endregion
