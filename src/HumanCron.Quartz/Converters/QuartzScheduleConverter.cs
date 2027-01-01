@@ -47,7 +47,7 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
     /// <summary>
     /// Convert natural language to Quartz.NET schedule with timezone support (internal for testing)
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "1d at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every day at 2pm")</param>
     /// <param name="userTimezone">
     /// User's timezone for interpreting times (null = use system default timezone)
     /// Quartz stores timezone metadata, so DST changes are handled automatically
@@ -62,8 +62,8 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
     /// This means DST transitions are handled automatically at runtime.
     ///
     /// Examples:
-    /// - Default: ToQuartzSchedule("1d at 2pm") → 2pm in system timezone
-    /// - Explicit: ToQuartzSchedule("1d at 2pm", EST) → 2pm EST (handles DST automatically)
+    /// - Default: ToQuartzSchedule("every day at 2pm") → 2pm in system timezone
+    /// - Explicit: ToQuartzSchedule("every day at 2pm", EST) → 2pm EST (handles DST automatically)
     /// </remarks>
     internal ParseResult<IScheduleBuilder> ToQuartzSchedule(
         string naturalLanguage,

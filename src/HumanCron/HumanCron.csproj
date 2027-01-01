@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <PackageId>HumanCron</PackageId>
-    <Description>Human-readable cron expression converter with full Unix cron specification compliance and bidirectional support. Parse schedules like "every 30 minutes", "every day at 2pm", or "every monday at 9am" into Unix cron expressions and convert back to natural language. Supports complete cron syntax: lists (0,15,30,45), ranges (9-17), steps (*/15, 0-30/5), named values (MON-FRI, JAN-DEC), and mixed syntax. Features smart compaction, zero-allocation Span&lt;T&gt; parsing, NodaTime timezone handling with DST support, and comprehensive month selection.</Description>
+    <Description>Turns plain language such as "every weekday at 9am" into Unix cron, and explains cron in plain language. The result is exactly what the phrase says, or an error that says what to write instead. Relaxed mode gives the closest schedule with a warning. Moves times between the time zones of the user and the server, and warns when clock changes move the run time. Also converts between text and durations. Packages for NCrontab, Hangfire and Quartz.NET are separate.</Description>
     <PackageIcon>logo-icon.png</PackageIcon>
   </PropertyGroup>
 

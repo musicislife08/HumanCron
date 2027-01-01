@@ -53,13 +53,13 @@ internal sealed record ScheduleSpec
 
     /// <summary>
     /// Specific day of week (Monday, Sunday, etc.) - null if not specified
-    /// Used with daily/weekly intervals: "1d on monday", "1w on weekdays"
+    /// Used with daily/weekly intervals: "every day on monday", "every week on weekdays"
     /// </summary>
     public DayOfWeek? DayOfWeek { get; init; }
 
     /// <summary>
     /// Day pattern (Weekdays, Weekends) - null if not specified
-    /// Used with daily intervals: "1d on weekdays"
+    /// Used with daily intervals: "every day on weekdays"
     /// </summary>
     public DayPattern? DayPattern { get; init; }
 
@@ -83,7 +83,7 @@ internal sealed record ScheduleSpec
 
     /// <summary>
     /// Day of month (1-31) - null if not specified
-    /// Used with monthly intervals: "1M on 15 at 2pm" = 15th of month
+    /// Used with monthly intervals: "every month on 15 at 2pm" = 15th of month
     /// Context-aware: "on" with months means day-of-month, with weeks means day-of-week
     /// </summary>
     public int? DayOfMonth { get; init; }
@@ -263,7 +263,7 @@ internal sealed record ScheduleSpec
     /// Defaults to Local (system timezone via DateTimeZoneProviders.Tzdb.GetSystemDefault())
     /// Note: Default is evaluated at instance creation time
     ///
-    /// CLI tools: "1d at 2pm" means 2pm local time
+    /// CLI tools: "every day at 2pm" means 2pm local time
     /// Cross-timezone apps: Pass explicit timezone via ScheduleParserOptions or set directly
     ///
     /// Use IANA timezone IDs (e.g., "America/New_York", "Europe/London")

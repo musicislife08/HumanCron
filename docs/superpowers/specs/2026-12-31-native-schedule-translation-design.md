@@ -88,6 +88,7 @@ Cron restarts its count in every field, so a step is exact only when it divides 
 An interval of seconds, minutes, hours or months that equals an even interval of a larger unit is that
 interval: `every 120 minutes` is every 2 hours. `every 48 hours` is 2 days and `every 24 months` is 2 years,
 so they stay errors.
+`every 12 months in april` stays an error too, like `every month in april`: it does not say which day.
 
 Everything else is an error in cron, including `every 45 minutes`, `every 7 days` and
 `every 2 days`. The error suggests a phrase that does work. Quartz expresses these natively

@@ -23,11 +23,11 @@ public interface IHumanCronConverter
     /// <summary>
     /// Convert natural language to Unix 5-part cron expression
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "1d at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every day at 2pm")</param>
     /// <returns>Unix 5-part cron expression (e.g., "0 14 * * *")</returns>
     /// <example>
     /// <code>
-    /// var result = converter.ToCron("1d at 2pm");
+    /// var result = converter.ToCron("every day at 2pm");
     /// if (result is ParseResult&lt;string&gt;.Success success)
     /// {
     ///     Console.WriteLine(success.Value); // "0 14 * * *"
@@ -39,7 +39,7 @@ public interface IHumanCronConverter
     /// <summary>
     /// Convert natural language to Unix 5-part cron expression with timezone support
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "1d at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every day at 2pm")</param>
     /// <param name="userTimezone">
     /// User's timezone for interpreting times (null = use system timezone)
     /// Times are converted from user timezone to server timezone for Unix cron output
@@ -52,7 +52,7 @@ public interface IHumanCronConverter
     /// Convert natural language to Unix 5-part cron expression, with full parser options
     /// (timezone and/or a MinInterval floor)
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "1d at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every day at 2pm")</param>
     /// <param name="options">
     /// Parser options. Unlike the DateTimeZone? overload, options.TimeZone is used exactly
     /// as given (default = system timezone) - there is no per-converter local-timezone

@@ -20,9 +20,9 @@ public static class ScheduleBuilderExtensions
         /// <returns>Quartz IScheduleBuilder (cron, recurrence or calendar interval)</returns>
         /// <example>
         /// <code>
-        /// var quartzSchedule = new ScheduleBuilder()
+        /// var quartzSchedule = Schedule
         ///     .Every(1).Day()
-        ///     .At(14, 0)
+        ///     .AtHour(14)
         ///     .ToQuartzSchedule();
         /// 
         /// var trigger = TriggerBuilder.Create()
@@ -46,10 +46,10 @@ public static class ScheduleBuilderExtensions
         /// <exception cref="NotSupportedException">Quartz cannot run exactly this schedule. The message says why.</exception>
         /// <example>
         /// <code>
-        /// var schedule = new ScheduleBuilder()
+        /// var schedule = Schedule
         ///     .Every(2).Weeks()
         ///     .On(DayOfWeek.Sunday)
-        ///     .At(14, 0);
+        ///     .AtHour(14);
         /// 
         /// var quartzSchedule = schedule.ToQuartzSchedule();
         /// var startTime = schedule.CalculateQuartzStartTime();

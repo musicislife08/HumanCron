@@ -36,7 +36,7 @@ public interface IQuartzScheduleConverter
     /// A schedule cannot hold a start time. When it needs one, the result has a
     /// <see cref="ParseWarningKind.StartTimeRequired"/> warning. Use CreateTriggerBuilder to have it set.
     /// </remarks>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "2w on sunday at 3am")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every 2 weeks on sunday at 3am")</param>
     /// <param name="misfireInstruction">
     /// Misfire policy (default: SmartPolicy). Applied to whichever recurring trigger family results.
     /// </param>
@@ -67,7 +67,7 @@ public interface IQuartzScheduleConverter
     /// Convert natural language to Quartz schedule builder, with full parser options
     /// (timezone and/or a MinInterval floor)
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "2w on sunday at 3am")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every 2 weeks on sunday at 3am")</param>
     /// <param name="options">
     /// Parser options. Unlike the misfire-only overload, options.TimeZone is used exactly
     /// as given (default = system timezone) - there is no per-converter local-timezone
@@ -148,7 +148,7 @@ public interface IQuartzScheduleConverter
     /// Create a pre-configured TriggerBuilder with schedule, start time, and misfire handling already set
     /// The start time is the next time that fits the phrase, for schedules that count from there
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "3w on sunday at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every 3 weeks on sunday at 2pm")</param>
     /// <param name="misfireInstruction">
     /// Misfire policy (default: SmartPolicy). Applied to whichever recurring trigger family results.
     /// </param>
@@ -156,7 +156,7 @@ public interface IQuartzScheduleConverter
     /// <example>
     /// <code>
     /// // Use default misfire handling (SmartPolicy)
-    /// var result = converter.CreateTriggerBuilder("3w on sunday at 2pm");
+    /// var result = converter.CreateTriggerBuilder("every 3 weeks on sunday at 2pm");
     ///
     /// // Skip missed executions
     /// var result = converter.CreateTriggerBuilder("every day at 2pm", CronTriggerMisfireInstruction.DoNothing);
@@ -181,7 +181,7 @@ public interface IQuartzScheduleConverter
     /// Create a pre-configured TriggerBuilder, with full parser options
     /// (timezone and/or a MinInterval floor)
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "3w on sunday at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every 3 weeks on sunday at 2pm")</param>
     /// <param name="options">
     /// Parser options. Unlike the misfire-only overload, options.TimeZone is used exactly
     /// as given (default = system timezone) - there is no per-converter local-timezone

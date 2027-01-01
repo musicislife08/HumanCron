@@ -61,7 +61,7 @@ public sealed class UnixCronConverter : IHumanCronConverter
     /// <summary>
     /// Convert natural language to Unix cron expression with timezone support
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule (e.g., "1d at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule (e.g., "every day at 2pm")</param>
     /// <param name="userTimezone">
     /// User's timezone for interpreting times (null = use system timezone)
     /// Times are converted from user timezone to server timezone for Unix cron output

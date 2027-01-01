@@ -55,7 +55,7 @@ public static class ServiceCollectionExtensions
         ///     public void ConvertSchedule()
         ///     {
         ///         // Natural language → Unix cron
-        ///         var result = _converter.ToCron("1d at 2pm");
+        ///         var result = _converter.ToCron("every day at 2pm");
         ///         if (result is ParseResult&lt;string&gt;.Success success)
         ///         {
         ///             Console.WriteLine(success.Value); // "0 14 * * *"
@@ -65,7 +65,7 @@ public static class ServiceCollectionExtensions
         ///         var reverse = _converter.ToNaturalLanguage("0 14 * * *");
         ///         if (reverse is ParseResult&lt;string&gt;.Success reverseSuccess)
         ///         {
-        ///             Console.WriteLine(reverseSuccess.Value); // "1d at 2pm"
+        ///             Console.WriteLine(reverseSuccess.Value); // "every day at 2pm"
         ///         }
         ///     }
         /// }

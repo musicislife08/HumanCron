@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <PackageId>HumanCron.Hangfire</PackageId>
-    <Description>Hangfire integration for HumanCron with natural language job scheduling. Schedule recurring Hangfire jobs using intuitive syntax like "every 30 seconds", "every weekday at 9am" or "every month on last day at 2pm". Provides methods that add recurring jobs from text or from a fluent API, and a converter from text to Hangfire cron expressions. Supports seconds, the last day of the month, the nth or last weekday and the nearest weekday. Each job is saved with the time zone it runs in, so no times are converted. Requires exact version match with HumanCron core package.</Description>
+    <Description>Adds Hangfire recurring jobs from plain language such as "every weekday at 9am" or "every month on last day at 2pm", or from a fluent builder. Also converts between text and Hangfire cron expressions. Supports seconds, the last day of the month, the nth or last weekday and the nearest weekday. Each job is saved with the time zone it runs in, so no times are converted. Must have the same version as the HumanCron package.</Description>
     <PackageIcon>logo-icon.png</PackageIcon>
   </PropertyGroup>
 

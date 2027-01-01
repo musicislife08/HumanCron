@@ -22,7 +22,7 @@ namespace HumanCron.Quartz;
 /// <code>
 /// // For testing or non-DI scenarios
 /// var converter = QuartzScheduleConverterFactory.Create();
-/// var result = converter.ToQuartzSchedule("1d at 2pm");
+/// var result = converter.ToQuartzSchedule("every day at 2pm");
 /// </code>
 /// </example>
 public static class QuartzScheduleConverterFactory

@@ -12,13 +12,13 @@ namespace HumanCron.Abstractions;
 /// <example>
 /// <code>
 /// var parser = new NaturalLanguageParser();
-/// var options = new ScheduleParserOptions { TimeZone = TimeZoneInfo.Utc };
+/// var options = new ScheduleParserOptions { TimeZone = DateTimeZone.Utc };
 ///
 /// // Simple interval
-/// var result1 = parser.Parse("30m", options);  // Every 30 minutes
+/// var result1 = parser.Parse("every 30 minutes", options);  // Every 30 minutes
 ///
 /// // Interval with time
-/// var result2 = parser.Parse("1d at 2pm", options);  // Daily at 2pm UTC
+/// var result2 = parser.Parse("every day at 2pm", options);  // Daily at 2pm UTC
 ///
 /// // Pattern matching on result
 /// var schedule = result2 switch
@@ -32,9 +32,9 @@ namespace HumanCron.Abstractions;
 internal interface IScheduleParser
 {
     /// <summary>
-    /// Parse natural language text (e.g., "1d at 2pm") into ScheduleSpec
+    /// Parse natural language text (e.g., "every day at 2pm") into ScheduleSpec
     /// </summary>
-    /// <param name="naturalLanguage">Natural language schedule description (e.g., "30m", "1d at 2pm")</param>
+    /// <param name="naturalLanguage">Natural language schedule description (e.g., "every 30 minutes", "every day at 2pm")</param>
     /// <param name="options">
     /// The timezone and the mode. The parser does not check <see cref="ScheduleParserOptions.MinInterval"/>, because it does not
     /// know what will run. Every converter must check it.
