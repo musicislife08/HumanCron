@@ -12,6 +12,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NCrontab" />
     <PackageReference Include="NodaTime.Testing" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit.Analyzers">
@@ -20,7 +21,7 @@
     </PackageReference>
     <PackageReference Include="NUnit3TestAdapter" />
     <!-- Run against the latest 4.x while HumanCron.Quartz builds against its published minimum -->
-    <PackageReference Include="Quartz" VersionOverride="4.10.1" />
+    <PackageReference Include="Quartz" VersionOverride="4.11.0" />
   </ItemGroup>
 
   <ItemGroup>
