@@ -355,7 +355,7 @@ public partial class QuartzTriggerTextTests
         [
             "", ";BYMONTHDAY=15", ";BYMONTHDAY=31", ";BYMONTHDAY=1,15", ";BYMONTHDAY=-1", ";BYMONTHDAY=-3", ";BYMONTHDAY=15,-1", ";BYDAY=MO", ";BYDAY=MO,WE,FR",
             ";BYDAY=MO,TU,WE,TH,FR", ";BYDAY=3FR", ";BYDAY=-1MO", ";BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO", ";BYMONTHDAY=10,11,12,13,14;BYDAY=SA,SU",
-            ";BYDAY=SA,SU", ";WKST=SU;BYDAY=SA,SU", ";BYDAY=SU,WE", ";WKST=SU;BYDAY=FR,SA,SU,MO", ";WKST=WE;BYDAY=TU,TH"
+            ";BYDAY=SA,SU", ";WKST=SU;BYDAY=SA,SU", ";BYDAY=SU,WE", ";WKST=SU;BYDAY=SU,WE", ";BYDAY=SU,MO", ";WKST=SU;BYDAY=FR,SA,SU,MO", ";WKST=WE;BYDAY=TU,TH"
         ];
         string[] times = [";BYHOUR=9;BYMINUTE=0;BYSECOND=0", ";BYHOUR=9,17;BYMINUTE=30;BYSECOND=0", ";BYHOUR=9;BYMINUTE=0;BYSECOND=30", ";BYHOUR=0,1,2,3,4,5,6,22,23;BYMINUTE=0;BYSECOND=0"];
         var timeZone = DateTimeZoneProviders.Tzdb[zone];
@@ -408,7 +408,7 @@ public partial class QuartzTriggerTextTests
     private static partial Regex RunsInASentence();
 
     [TestCase("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SA,SU;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 2 weeks on Sunday and Saturday at 9am, and its weeks start on Sunday. The next run is on January 9, 2027 at 2pm (UTC).")]
-    [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,WE;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 2 weeks on Wednesday and Sunday at 9am, and its weeks start on Monday. The next run is on January 6, 2027 at 2pm (UTC).")]
+    [TestCase("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,WE;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 2 weeks on Sunday and Wednesday at 9am, and its weeks start on Sunday. The next run is on January 6, 2027 at 2pm (UTC).")]
     [TestCase("FREQ=YEARLY;INTERVAL=97;BYMONTH=2;BYMONTHDAY=29;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 97 years on February 29 at 9am, where that day exists. The next run is on February 29, 2028 at 2pm (UTC).")]
     [TestCase("FREQ=YEARLY;INTERVAL=75;BYMONTH=2;BYMONTHDAY=29;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "every 75 years on February 29 at 9am, where that day exists. The next run is on February 29, 2028 at 2pm (UTC).")]
     public void Reader_IsToldInWhichTimeTheSentenceIs(string rule, string sentence)
@@ -484,8 +484,8 @@ public partial class QuartzTriggerTextTests
         Assert.That(result.Warnings[1].Message, Does.Contain("January 8, 2027 at 10pm (UTC)"));
     }
 
-    // Saturday 10pm in New York is Sunday of the next week, but Monday stays in its week
-    [TestCase("every 2 weeks on monday,saturday at 10pm")]
+    // Sunday 10pm in New York is Monday of the next week, but Saturday stays in the week of Friday
+    [TestCase("every 2 weeks on friday,sunday at 10pm")]
     [TestCase("every 2 weeks on friday at hours 9,22")]
     [TestCase("every 5 months on 3rd friday at 10pm")]
     public void Reader_IsToldWhenNoPhraseSaysIt(string phrase) => Assert.That(

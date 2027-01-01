@@ -73,7 +73,12 @@ internal static class QuartzRecurrenceBuilder
             _ => throw new InvalidOperationException($"A recurrence rule does not count {recurrence.Unit}.")
         };
         yield return $"INTERVAL={recurrence.Interval}";
-        yield return $"WKST={Name(recurrence.WeekStart)}";
+
+        // Without it, weeks start on Monday
+        if (recurrence.WeekStart != DayOfWeek.Monday)
+        {
+            yield return $"WKST={Name(recurrence.WeekStart)}";
+        }
 
         if (schedule.Year is { } year)
         {

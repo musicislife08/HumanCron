@@ -24,7 +24,7 @@ internal static class RecurrencePhrases
     public static string? Find(QuartzRecurrence recurrence) => (
         from count in Counts(recurrence)
         from candidate in PhraseCandidates.Counting(recurrence.Fitting, count.Interval, count.Unit, recurrence.NamesDay, recurrence.NamesStart)
-        let phrase = NaturalLanguageFormatter.Format(candidate)
+        let phrase = NaturalLanguageFormatter.Format(InOrder(candidate, recurrence))
         where Says(phrase, recurrence)
         select phrase).FirstOrDefault();
 
@@ -65,9 +65,16 @@ internal static class RecurrencePhrases
     /// <summary>
     /// "Saturday and Sunday" when a counted week starts on Monday
     /// </summary>
-    public static CronSchedule InOrder(CronSchedule fitting, QuartzRecurrence recurrence) => fitting.Day is DaysOfWeek weekdays
+    public static CronSchedule InOrder(CronSchedule fitting, QuartzRecurrence recurrence) => recurrence.Unit == IntervalUnit.Weeks && fitting.Day is DaysOfWeek weekdays
         ? fitting with { Day = weekdays.InOrderFrom(recurrence.WeekStart) }
         : fitting;
+
+    /// <summary>
+    /// "friday,sunday", because the Sunday comes after the Friday
+    /// </summary>
+    private static ScheduleSpec InOrder(ScheduleSpec candidate, QuartzRecurrence recurrence) => candidate.DayOfWeekList is { } days
+        ? candidate with { DayOfWeekList = new DaysOfWeek(days).InOrderFrom(recurrence.WeekStart).Days }
+        : candidate;
 
     private static DaysOfMonth On(int day) => new(new ValueList([day]));
 

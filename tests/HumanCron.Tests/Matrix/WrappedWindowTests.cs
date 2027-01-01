@@ -86,7 +86,7 @@ public class WrappedWindowTests
     /// </summary>
     [TestCase("every 2 weeks on weekends between 10pm and 6am", "every 2 weeks on Saturday and Sunday.")]
     [TestCase("every 2 weeks on friday-monday between 10pm and 6am", "every 2 weeks on Friday, Saturday, Sunday and Monday.")]
-    [TestCase("every 2 weeks on sunday,wednesday between 10pm and 6am", "every 2 weeks on Sunday and Wednesday.")]
+    [TestCase("every 2 weeks on sunday,wednesday between 10pm and 6am", "every 2 weeks on Wednesday and Sunday.")]
     public void CountedRow_IsNamedInItsOrder(string phrase, string days)
     {
         Assert.That(EveryScheduler.Refuse(phrase, "Quartz"), Does.Contain(days));

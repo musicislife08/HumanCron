@@ -26,9 +26,9 @@ namespace HumanCron.Quartz;
 internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSchedule Fitting, bool NamesDay, bool NamesStart)
 {
     /// <summary>
-    /// The day on which a counted week starts. That is Sunday, as in cron, unless Saturday and Sunday are both chosen.
+    /// The day on which a counted week starts. That is Monday, as Quartz does by itself, unless the chosen days go on from Sunday into Monday.
     /// </summary>
-    public DayOfWeek WeekStart { get; init; } = DayOfWeek.Sunday;
+    public DayOfWeek WeekStart { get; init; } = DayOfWeek.Monday;
 
     /// <param name="spec">A schedule without problems of its own, in its largest unit</param>
     public static QuartzRecurrence Create(ScheduleSpec spec) => Create(
@@ -61,11 +61,11 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
     }
 
     /// <summary>
-    /// The same with the week start that phrases mean: Saturday and Sunday are one weekend, and Friday to Monday is one long weekend
+    /// The same with the week start that phrases mean: Friday to Monday is one long weekend, and everything else has weeks from Monday
     /// </summary>
     public QuartzRecurrence WithWeeksOfPhrases() => this with
     {
-        WeekStart = Unit == IntervalUnit.Weeks && Interval > 1 && Fitting.Day is DaysOfWeek weekdays ? weekdays.StartOfCountedWeek() : DayOfWeek.Sunday
+        WeekStart = Unit == IntervalUnit.Weeks && Interval > 1 && Fitting.Day is DaysOfWeek weekdays ? weekdays.StartOfCountedWeek() : DayOfWeek.Monday
     };
 
     /// <summary>

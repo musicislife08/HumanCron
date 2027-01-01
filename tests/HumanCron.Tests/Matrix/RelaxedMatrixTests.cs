@@ -15,8 +15,6 @@ namespace HumanCron.Tests.Matrix;
 [TestFixture]
 public class RelaxedMatrixTests
 {
-    private const string Rule = "WKST=SU";
-
     private static IReadOnlyList<string> Adjusted(IEnumerable<ParseWarning> warnings) =>
         warnings.Where(warning => warning.Kind == ParseWarningKind.Adjusted).Select(warning => warning.Message).ToList();
 
@@ -71,55 +69,55 @@ public class RelaxedMatrixTests
     }
 
     /// <summary>Phrase, the parts of the rule that say how often and on which day, the warning, and the first runs</summary>
-    [TestCase("every 5 months on 31 at 9am", $"FREQ=MONTHLY;INTERVAL=5;{Rule};BYMONTHDAY=-1;",
+    [TestCase("every 5 months on 31 at 9am", $"FREQ=MONTHLY;INTERVAL=5;BYMONTHDAY=-1;",
         "Quartz would skip the months without a 31st. This runs every 5 months on the last day of the month at 9am.",
         "2027-01-31 09:00", "2027-06-30 09:00", "2027-11-30 09:00", "2028-04-30 09:00")]
-    [TestCase("every 2 years on february 29 at 9am", $"FREQ=YEARLY;INTERVAL=2;{Rule};BYMONTH=2;BYMONTHDAY=-1;",
+    [TestCase("every 2 years on february 29 at 9am", $"FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYMONTHDAY=-1;",
         "Quartz would skip the years without a 29th in February. This runs every 2 years on the last day of February at 9am.",
         "2027-02-28 09:00", "2029-02-28 09:00")]
-    [TestCase("every 5 months on the 15th and 31st", $"FREQ=MONTHLY;INTERVAL=5;{Rule};BYMONTHDAY=15,-1;",
+    [TestCase("every 5 months on the 15th and 31st", $"FREQ=MONTHLY;INTERVAL=5;BYMONTHDAY=15,-1;",
         "Quartz would skip the months without a 31st. This runs every 5 months on the 15th and the last day of the month.",
         "2027-01-15 00:00", "2027-01-31 00:00", "2027-06-15 00:00", "2027-06-30 00:00")]
-    [TestCase("every monday between the 1st and 7th", $"FREQ=MONTHLY;INTERVAL=1;{Rule};BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO;",
+    [TestCase("every monday between the 1st and 7th", $"FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO;",
         "\"on monday\" and \"between the 1st and 7th\" both say which day to run, so Quartz runs on the days that are both. This runs every Monday that falls on the 1st to 7th of every month.",
         "2027-02-01 00:00", "2027-03-01 00:00", "2027-04-05 00:00")]
-    [TestCase("every 5 months on monday between the 1st and 7th", $"FREQ=MONTHLY;INTERVAL=5;{Rule};BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO;",
+    [TestCase("every 5 months on monday between the 1st and 7th", $"FREQ=MONTHLY;INTERVAL=5;BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO;",
         "\"on monday\" and \"between the 1st and 7th\" both say which day to run, so Quartz runs on the days that are both. This runs every 5 months on each Monday that falls on the 1st to 7th of the month.",
         "2027-02-01 00:00", "2027-07-05 00:00", "2027-12-06 00:00")]
-    [TestCase("every 2 years on monday between the 1st and 7th in april", $"FREQ=YEARLY;INTERVAL=2;{Rule};BYMONTH=4;BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO;",
+    [TestCase("every 2 years on monday between the 1st and 7th in april", $"FREQ=YEARLY;INTERVAL=2;BYMONTH=4;BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO;",
         "\"on monday\" and \"between the 1st and 7th\" both say which day to run, so Quartz runs on the days that are both. This runs every 2 years on each Monday that falls on the 1st to 7th of April.",
         "2027-04-05 00:00", "2029-04-02 00:00")]
-    [TestCase("every 10 days on monday", $"FREQ=WEEKLY;INTERVAL=2;{Rule};BYDAY=MO;",
+    [TestCase("every 10 days on monday", $"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;",
         "Quartz cannot run every 10 days on Monday, because that is not a whole number of weeks. This runs every 2 weeks on Monday.",
         "2027-01-11 00:00", "2027-01-25 00:00")]
-    [TestCase("every 10 days on weekdays", $"FREQ=DAILY;INTERVAL=10;{Rule};BYDAY=MO,TU,WE,TH,FR;",
+    [TestCase("every 10 days on weekdays", $"FREQ=DAILY;INTERVAL=10;BYDAY=MO,TU,WE,TH,FR;",
         "\"every 10 days\" and \"on weekdays\" both say which day to run, so Quartz uses both. This runs every 10 days, but only on Monday to Friday.",
         "2027-01-06 00:00", "2027-01-26 00:00", "2027-02-05 00:00", "2027-02-15 00:00", "2027-02-25 00:00", "2027-03-17 00:00")]
-    [TestCase("every 30 days on weekdays", $"FREQ=WEEKLY;INTERVAL=4;{Rule};BYDAY=MO;",
+    [TestCase("every 30 days on weekdays", $"FREQ=WEEKLY;INTERVAL=4;BYDAY=MO;",
         "Quartz cannot run every 30 days on weekdays, because that is not a whole number of weeks. This runs every 4 weeks on Monday.",
         "2027-01-11 00:00", "2027-02-08 00:00")]
-    [TestCase("every 5 months on monday", $"FREQ=MONTHLY;INTERVAL=5;{Rule};BYDAY=1MO;",
+    [TestCase("every 5 months on monday", $"FREQ=MONTHLY;INTERVAL=5;BYDAY=1MO;",
         "\"every 5 months on monday\" does not say which one, so Quartz uses the first. This runs every 5 months on the 1st Monday of the month.",
         "2027-02-01 00:00", "2027-07-05 00:00")]
-    [TestCase("every 2 years on last day", $"FREQ=YEARLY;INTERVAL=2;{Rule};BYMONTH=12;BYMONTHDAY=-1;",
+    [TestCase("every 2 years on last day", $"FREQ=YEARLY;INTERVAL=2;BYMONTH=12;BYMONTHDAY=-1;",
         "\"every 2 years on last day\" does not say which month, so Quartz uses December. This runs every 2 years on the last day of December.",
         "2027-12-31 00:00", "2029-12-31 00:00")]
-    [TestCase("every 5 months on weekday nearest the 15th", $"FREQ=MONTHLY;INTERVAL=5;{Rule};BYMONTHDAY=15;",
+    [TestCase("every 5 months on weekday nearest the 15th", $"FREQ=MONTHLY;INTERVAL=5;BYMONTHDAY=15;",
         "Quartz cannot combine \"every 5 months\" with the weekday nearest the 15th. This runs every 5 months on the 15th of the month.",
         "2027-01-15 00:00", "2027-06-15 00:00")]
-    [TestCase("every 5 months on weekday nearest the 30th", $"FREQ=MONTHLY;INTERVAL=5;{Rule};BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;",
+    [TestCase("every 5 months on weekday nearest the 30th", $"FREQ=MONTHLY;INTERVAL=5;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;",
         "Quartz cannot combine \"every 5 months\" with the weekday nearest the 30th. This runs every 5 months on the last day from Monday to Friday of the month.",
         "2027-01-29 00:00", "2027-06-30 00:00")]
-    [TestCase("every 2 years on last weekday in january,june", $"FREQ=YEARLY;INTERVAL=2;{Rule};BYMONTH=1,6;BYMONTHDAY=-1;",
+    [TestCase("every 2 years on last weekday in january,june", $"FREQ=YEARLY;INTERVAL=2;BYMONTH=1,6;BYMONTHDAY=-1;",
         "Quartz cannot combine \"every 2 years\" with the last weekday of the month in more than one month. This runs every 2 years on the last day of January and June.",
         "2027-01-31 00:00", "2027-06-30 00:00", "2029-01-31 00:00")]
-    [TestCase("every 2 weeks between 9am and 5pm at minutes 0,30 on monday", $"FREQ=WEEKLY;INTERVAL=2;{Rule};BYDAY=MO;BYHOUR=9,10,11,12,13,14,15,16;",
+    [TestCase("every 2 weeks between 9am and 5pm at minutes 0,30 on monday", $"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;BYHOUR=9,10,11,12,13,14,15,16;",
         "Quartz cannot stop at 5pm, because it can only stop at the end of an hour. This runs every 30 minutes from 9am to 4:30pm, every 2 weeks on Monday.",
         "2027-01-11 09:00", "2027-01-11 09:30")]
-    [TestCase("every 2 weeks on monday in year 2026", $"FREQ=WEEKLY;INTERVAL=2;{Rule};BYDAY=MO;",
+    [TestCase("every 2 weeks on monday in year 2026", $"FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;",
         "The year 2026 has passed, so Quartz leaves out the year. This runs every 2 weeks on Monday.",
         "2027-01-11 00:00", "2027-01-25 00:00")]
-    [TestCase("every 1000 years on april 10", $"FREQ=YEARLY;INTERVAL=100;{Rule};BYMONTH=4;BYMONTHDAY=10;",
+    [TestCase("every 1000 years on april 10", $"FREQ=YEARLY;INTERVAL=100;BYMONTH=4;BYMONTHDAY=10;",
         "Quartz plans about 100 years ahead, so \"every 1000 years on april 10th\" would run only once. This runs every 100 years on April 10.",
         "2027-04-10 00:00", "2127-04-10 00:00")]
     public void Quartz_RunsARule(string phrase, string rule, string message, params string[] runs)

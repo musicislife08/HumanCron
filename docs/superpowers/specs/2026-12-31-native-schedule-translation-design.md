@@ -319,15 +319,19 @@ error.
    intervals of days, weeks, months and years. Measured: it keeps the hour when clocks change, and
    runs `every 2 weeks on friday`, `every 2 weeks on monday,thursday`, `every 2 weeks on weekdays`,
    `every 2 weeks on monday in january`, `every 5 months on 3rd friday` and `every 10 days`. Weeks
-   start on Sunday (`WKST=SU`), as in cron, unless that splits a weekend, see below.
+   start on Monday, as Quartz does, see below.
 3. **Calendar interval** for uneven intervals of seconds, minutes and hours, such as
    `every 45 minutes`. Measured: recurrence rules misplace these when clocks change.
 
-- A weekend stays together: `every 2 weeks on weekends` is every second Saturday with the Sunday after it. When the weekdays of an interval of several weeks contain both
-  Saturday and Sunday, their counted week starts on Monday, in every written form. When the row goes on into Monday, it starts on the first day of that row. So `weekends`,
-  `thursday-sunday` and all seven days use `WKST=MO`, `friday-monday` uses `FR`, and `saturday,sunday,monday` uses `SA`. `wednesday,saturday,sunday` uses `MO`: Wednesday
-  January 6, Saturday 9, Sunday 10, then two weeks later. Measured with Quartz 4.0.0 and 4.11.0: every week start is honored. All other weeks start on Sunday, also
-  `friday,sunday`, and `every week` is Sunday. A rule that counts such days in other weeks has no phrase, and the error names the day on which its weeks start.
+- HumanCron does what the platform does. Recurrence rules start the week on Monday by default (RFC 5545), and so does Quartz: measured with 4.0.0 and 4.11.0, every
+  rule without `WKST` runs like the same rule with `WKST=MO`. So intervals of several weeks count weeks from Monday, and the rule has no `WKST`:
+  `every 2 weeks on friday,sunday`, created on Tuesday, January 5, 2027, is January 8, 10, 22 and 24. `every week` is Sunday, because it is cron. `every 2 weeks`
+  without a day counts from the start of the trigger.
+- One exception, because the phrase itself says that the days are one stretch: when the weekdays contain both Sunday and Monday, the week starts on the first day of
+  that row: `FR` for `friday-monday`, `SA` for `saturday,sunday,monday`, `SU` for `sunday,monday` and `sunday-tuesday`. All seven days are no row. Every written form
+  counts the same way.
+- A rule with another week start has a phrase only when the phrase gives the same runs. Otherwise the error says the schedule and the day on which its weeks start. Text
+  names the days in the order of their week: `every 2 weeks on friday,sunday`.
 - `every 5 months on 31` skips months without a 31st, like cron. Several years on February 29 start on
   the next February 29 and skip counted years without one, with a warning. An interval that would run only
   once within 100 years is an error. Quartz fails when it finds no next run.

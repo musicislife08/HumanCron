@@ -150,7 +150,7 @@ public class QuartzScheduleBuilderTests
         // Assert - Verify our code set the interval properties correctly
         Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
         var recurrenceTrigger = (IRecurrenceTrigger)trigger;
-        Assert.That(recurrenceTrigger.RecurrenceRule, Is.EqualTo("FREQ=WEEKLY;INTERVAL=3;WKST=SU"));
+        Assert.That(recurrenceTrigger.RecurrenceRule, Is.EqualTo("FREQ=WEEKLY;INTERVAL=3"));
     }
 
     [Test]
@@ -215,7 +215,7 @@ public class QuartzScheduleBuilderTests
         var trigger = QuartzScheduleBuilder.Create().Accept(spec).Schedule.Build();
 
         Assert.That(((IRecurrenceTrigger)trigger).RecurrenceRule,
-            Is.EqualTo("FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=MO,TU,WE,TH,FR;BYHOUR=0;BYMINUTE=0;BYSECOND=0"));
+            Is.EqualTo("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR;BYHOUR=0;BYMINUTE=0;BYSECOND=0"));
     }
 
     /// <summary>

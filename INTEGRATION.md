@@ -199,9 +199,9 @@ Recurrence rules and calendar intervals count from the start of the trigger.
 
 ### Weeks
 
-Weeks start on Sunday, as in cron. For example, `every 2 weeks on sunday,monday` runs on a Sunday and the Monday after it. `every 2 weeks on friday,sunday` counts weeks from Sunday too, so the Sunday comes before the Friday.
+Schedules that count weeks start the week on Monday, as Quartz does, while `every week` is Sunday, as in cron.
 
-A weekend stays together. When a phrase names both Saturday and Sunday, its weeks start on Monday: `every 2 weeks on weekends` runs on a Saturday and the Sunday after it, and `every 2 weeks on wednesday,saturday,sunday` on a Wednesday and the weekend after it. When the weekend goes on into Monday, the week starts with the first day of that row, such as the Friday of `every 2 weeks on friday-monday`.
+So `every 2 weeks on friday,sunday` runs on a Friday and the Sunday after it. Only when a phrase names Sunday and Monday together, such as `every 2 weeks on friday-monday`, the week starts with the first of these days, so that they stay in a row.
 
 ### Clock changes
 

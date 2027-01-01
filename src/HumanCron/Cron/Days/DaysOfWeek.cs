@@ -16,30 +16,27 @@ internal sealed record DaysOfWeek(IReadOnlyList<DayOfWeek> Days) : DayRule
             .ToList();
 
     /// <summary>
-    /// The day on which a counted week starts. That is Sunday, as in cron. With both Saturday and Sunday it is Monday, so that they are one weekend at the
-    /// end of their week. A weekend that goes on into Monday starts its week itself: Friday for Friday to Monday.
+    /// The day on which a counted week starts. That is Monday, as in Quartz and RFC 5545. Only when the days go on from Sunday into Monday, they are one
+    /// stretch, and the week starts with its first day: Friday for Friday to Monday.
     /// </summary>
     public DayOfWeek StartOfCountedWeek()
     {
-        if (!Days.Contains(DayOfWeek.Saturday) || !Days.Contains(DayOfWeek.Sunday))
-        {
-            return DayOfWeek.Sunday;
-        }
-
-        // All seven days have no first one
-        if (!Days.Contains(DayOfWeek.Monday) || Days.Count == 7)
+        // All seven days are no stretch with a first day
+        if (!Days.Contains(DayOfWeek.Sunday) || !Days.Contains(DayOfWeek.Monday) || Days.Distinct().Count() == 7)
         {
             return DayOfWeek.Monday;
         }
 
-        var start = DayOfWeek.Saturday;
-        while (Days.Contains(start - 1))
+        var start = DayOfWeek.Sunday;
+        while (Days.Contains(Before(start)))
         {
-            start--;
+            start = Before(start);
         }
 
         return start;
     }
+
+    private static DayOfWeek Before(DayOfWeek day) => (DayOfWeek)(((int)day + 6) % 7);
 
     /// <summary>
     /// The same days, named in the order of a week that starts on the given day
