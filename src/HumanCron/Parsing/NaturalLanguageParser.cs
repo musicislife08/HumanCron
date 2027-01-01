@@ -16,7 +16,7 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
     {
         if (string.IsNullOrWhiteSpace(naturalLanguage))
         {
-            return new ParseResult<ScheduleSpec>.Error("Input cannot be empty");
+            return new ParseResult<ScheduleSpec>.Error("Input cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
         var input = naturalLanguage.Trim();
@@ -27,7 +27,7 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
         // Validate "every" or "on" is present
         if (!input.StartsWith("every", System.StringComparison.OrdinalIgnoreCase) && !isOnPattern)
         {
-            return new ParseResult<ScheduleSpec>.Error("All schedules must start with 'every' or 'on'. For example: 'every 30 minutes', 'every day', 'on last day in january'");
+            return new ParseResult<ScheduleSpec>.Error("All schedules must start with 'every' or 'on'. For example: 'every 30 minutes', 'every day', 'on last day in january'", ParseErrorReason.NotUnderstood);
         }
 
         // Check for range+step pattern FIRST (highest priority, most specific)
@@ -37,7 +37,7 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
         {
             var rangeStepResult = ParseRangeStepPattern(rangeStepMatch, input, options);
             return rangeStepResult is ParseResult<ScheduleSpec>.Success rangeStepSuccess
-                ? ApplyMinIntervalFloor(rangeStepSuccess.Value, naturalLanguage, options)
+                ? ApplyMinIntervalFloor(rangeStepSuccess, naturalLanguage, options)
                 : rangeStepResult;
         }
 
@@ -50,18 +50,20 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
         var intervalResult = TryParseInterval(input, isOnPattern, specificDayMatch);
         if (intervalResult is ParseResult<(int, IntervalUnit)>.Error intervalError)
         {
-            return new ParseResult<ScheduleSpec>.Error(intervalError.Message);
+            return new ParseResult<ScheduleSpec>.Error(intervalError.Message, intervalError.Reason);
         }
-        var (interval, unit) = ((ParseResult<(int, IntervalUnit)>.Success)intervalResult).Value;
+        var intervalSuccess = (ParseResult<(int, IntervalUnit)>.Success)intervalResult;
+        var (interval, unit) = intervalSuccess.Value;
 
         // Extract time constraints (optional) - REFACTORED
         // Parse time constraints using extracted method for better maintainability
         var timeConstraintResult = TryParseTimeConstraints(input);
         if (timeConstraintResult is ParseResult<TimeConstraints>.Error timeError)
         {
-            return new ParseResult<ScheduleSpec>.Error(timeError.Message);
+            return new ParseResult<ScheduleSpec>.Error(timeError.Message, timeError.Reason);
         }
-        var timeConstraints = ((ParseResult<TimeConstraints>.Success)timeConstraintResult).Value;
+        var timeSuccess = (ParseResult<TimeConstraints>.Success)timeConstraintResult;
+        var timeConstraints = timeSuccess.Value;
 
         var timeOfDay = timeConstraints.TimeOfDay;
 
@@ -70,10 +72,10 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
         var dayConstraintResult = TryParseDayConstraints(input, unit, specificDayMatch);
         if (dayConstraintResult is ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error dayError)
         {
-            return new ParseResult<ScheduleSpec>.Error(dayError.Message);
+            return new ParseResult<ScheduleSpec>.Error(dayError.Message, dayError.Reason);
         }
-        var (dayConstraints, advancedQuartzConstraints) =
-            ((ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Success)dayConstraintResult).Value;
+        var daySuccess = (ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Success)dayConstraintResult;
+        var (dayConstraints, advancedQuartzConstraints) = daySuccess.Value;
 
         var dayOfWeek = dayConstraints.DayOfWeek;
         var dayPattern = dayConstraints.DayPattern;
@@ -93,10 +95,10 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
         var monthConstraintResult = TryParseMonthConstraints(input, dayOfMonth);
         if (monthConstraintResult is ParseResult<(MonthConstraints, int?)>.Error monthError)
         {
-            return new ParseResult<ScheduleSpec>.Error(monthError.Message);
+            return new ParseResult<ScheduleSpec>.Error(monthError.Message, monthError.Reason);
         }
-        var (monthConstraints, updatedDayOfMonth) =
-            ((ParseResult<(MonthConstraints, int?)>.Success)monthConstraintResult).Value;
+        var monthSuccess = (ParseResult<(MonthConstraints, int?)>.Success)monthConstraintResult;
+        var (monthConstraints, updatedDayOfMonth) = monthSuccess.Value;
 
         var monthSpecifier = monthConstraints.Specifier;
         dayOfMonth = updatedDayOfMonth; // May be updated by combined month+day pattern
@@ -118,15 +120,18 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
 
         // Extract year constraint (optional) - REFACTORED
         var yearConstraintResult = TryParseYearConstraint(input);
-        // Year parsing never fails (always returns success with null or value)
-        var yearConstraint = ((ParseResult<YearConstraint>.Success)yearConstraintResult).Value;
-        var year = yearConstraint.Year;
+        if (yearConstraintResult is ParseResult<YearConstraint>.Error yearError)
+        {
+            return new ParseResult<ScheduleSpec>.Error(yearError.Message, yearError.Reason);
+        }
+        var yearSuccess = (ParseResult<YearConstraint>.Success)yearConstraintResult;
+        var year = yearSuccess.Value.Year;
 
         // Validate DayOfWeek and DayPattern are mutually exclusive (should not happen due to parsing logic, but defensive check)
         if (dayOfWeek.HasValue && dayPattern.HasValue)
         {
             return new ParseResult<ScheduleSpec>.Error(
-                "Cannot specify both a specific day and a day pattern (internal parsing error)");
+                "Cannot specify both a specific day and a day pattern (internal parsing error)", ParseErrorReason.NotUnderstood);
         }
 
         var spec = new ScheduleSpec
@@ -159,28 +164,40 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
             Year = year
         };
 
-        return ApplyMinIntervalFloor(spec, naturalLanguage, options);
+        var parsed = new ParseResult<ScheduleSpec>.Success(spec)
+        {
+            Warnings =
+            [
+                .. intervalSuccess.Warnings,
+                .. timeSuccess.Warnings,
+                .. daySuccess.Warnings,
+                .. monthSuccess.Warnings,
+                .. yearSuccess.Warnings
+            ]
+        };
+
+        return ApplyMinIntervalFloor(parsed, naturalLanguage, options);
     }
 
     /// <summary>
     /// Enforces ScheduleParserOptions.MinInterval (if set) against a fully-built spec, right
-    /// before it would otherwise be returned as a Success. Shared by both Parse's normal tail
+    /// before it is returned. Shared by both Parse's normal tail
     /// and the range+step early-return path, since both produce a final ScheduleSpec that needs
     /// the same floor check.
     /// </summary>
     private static ParseResult<ScheduleSpec> ApplyMinIntervalFloor(
-        ScheduleSpec spec, string naturalLanguage, ScheduleParserOptions options)
+        ParseResult<ScheduleSpec>.Success parsed, string naturalLanguage, ScheduleParserOptions options)
     {
         if (options.MinInterval is { } minInterval)
         {
-            var tightestGap = TightestGapCalculator.Calculate(spec);
+            var tightestGap = TightestGapCalculator.Calculate(parsed.Value);
             if (tightestGap < minInterval)
             {
                 return new ParseResult<ScheduleSpec>.Error(
-                    $"'{naturalLanguage}' runs more often than the minimum allowed interval of {FormatFloor(minInterval)}");
+                    $"'{naturalLanguage}' runs more often than the minimum allowed interval of {FormatFloor(minInterval)}", ParseErrorReason.BelowMinInterval);
             }
         }
 
-        return new ParseResult<ScheduleSpec>.Success(spec);
+        return parsed;
     }
 }

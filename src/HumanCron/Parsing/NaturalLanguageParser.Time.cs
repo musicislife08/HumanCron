@@ -64,8 +64,13 @@ internal sealed partial class NaturalLanguageParser
         var timeMatch = TimePattern().Match(input);
         if (timeMatch.Success)
         {
-            var hour = int.Parse(timeMatch.Groups[1].ValueSpan);
-            var minute = timeMatch.Groups[2].Success ? int.Parse(timeMatch.Groups[2].ValueSpan) : 0;
+            var minute = 0;
+            if (!int.TryParse(timeMatch.Groups[1].ValueSpan, out var hour) ||
+                (timeMatch.Groups[2].Success && !int.TryParse(timeMatch.Groups[2].ValueSpan, out minute)))
+            {
+                return new ParseResult<TimeConstraints>.Error(
+                    $"Invalid time: '{timeMatch.Value}'. Write it with the digits 0-9, like 'at 2pm' or 'at 14:30'", ParseErrorReason.NotUnderstood);
+            }
             var amPm = timeMatch.Groups[3].Success ? timeMatch.Groups[3].Value : null;
 
             // Validate hour before conversion
@@ -74,7 +79,7 @@ internal sealed partial class NaturalLanguageParser
                 // 12-hour format: hour must be 1-12
                 if (hour < 1 || hour > 12)
                 {
-                    return new ParseResult<TimeConstraints>.Error($"Invalid hour for 12-hour format: {hour} (must be 1-12)");
+                    return new ParseResult<TimeConstraints>.Error($"Invalid hour for 12-hour format: {hour} (must be 1-12)", ParseErrorReason.NotUnderstood);
                 }
             }
             else
@@ -82,14 +87,14 @@ internal sealed partial class NaturalLanguageParser
                 // 24-hour format: hour must be 0-23
                 if (hour < 0 || hour > 23)
                 {
-                    return new ParseResult<TimeConstraints>.Error($"Invalid hour for 24-hour format: {hour} (must be 0-23)");
+                    return new ParseResult<TimeConstraints>.Error($"Invalid hour for 24-hour format: {hour} (must be 0-23)", ParseErrorReason.NotUnderstood);
                 }
             }
 
             // Validate minutes
             if (minute < 0 || minute > 59)
             {
-                return new ParseResult<TimeConstraints>.Error($"Invalid minutes: {minute} (must be 0-59)");
+                return new ParseResult<TimeConstraints>.Error($"Invalid minutes: {minute} (must be 0-59)", ParseErrorReason.NotUnderstood);
             }
 
             // Convert 12-hour to 24-hour if am/pm specified
@@ -123,8 +128,15 @@ internal sealed partial class NaturalLanguageParser
             var minuteRangeMatch = MinuteRangePattern().Match(input);
             if (minuteRangeMatch.Success)
             {
-                minuteStart = int.Parse(minuteRangeMatch.Groups[1].Value);
-                minuteEnd = int.Parse(minuteRangeMatch.Groups[2].Value);
+                if (!int.TryParse(minuteRangeMatch.Groups[1].Value, out var start) ||
+                    !int.TryParse(minuteRangeMatch.Groups[2].Value, out var end))
+                {
+                    return new ParseResult<TimeConstraints>.Error(
+                        $"Invalid minute range: '{minuteRangeMatch.Value}'. Minutes must be 0-59", ParseErrorReason.NotUnderstood);
+                }
+
+                minuteStart = start;
+                minuteEnd = end;
             }
         }
 
@@ -146,8 +158,15 @@ internal sealed partial class NaturalLanguageParser
                 var endHourStr = hourRangeMatch.Groups[3].Value;
                 var endAmPm = hourRangeMatch.Groups[4].Success ? hourRangeMatch.Groups[4].Value : null;
 
-                hourStart = ParseHour(startHourStr, startAmPm);
-                hourEnd = ParseHour(endHourStr, endAmPm);
+                if (!TryParseHour(startHourStr, startAmPm, out var start) ||
+                    !TryParseHour(endHourStr, endAmPm, out var end))
+                {
+                    return new ParseResult<TimeConstraints>.Error(
+                        $"Invalid hour range: '{hourRangeMatch.Value}'. Hours must be 0-23, or 1-12 with am or pm", ParseErrorReason.NotUnderstood);
+                }
+
+                hourStart = start;
+                hourEnd = end;
             }
         }
 

@@ -39,7 +39,7 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         if (parseResult is not ParseResult<Period>.Success success)
         {
             var error = (ParseResult<Period>.Error)parseResult;
-            return new ParseResult<TimeSpan>.Error(error.Message);
+            return new ParseResult<TimeSpan>.Error(error.Message, error.Reason);
         }
 
         var period = success.Value;
@@ -47,10 +47,10 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         {
             return new ParseResult<TimeSpan>.Error(
                 $"'{duration}' contains a calendar unit (months/years) with no fixed length. " +
-                "Use ToFutureTime/ToNaturalDuration for calendar-aware math against an anchor.");
+                "Use ToFutureTime/ToNaturalDuration for calendar-aware math against an anchor.", ParseErrorReason.NotSupportedByTarget);
         }
 
-        return new ParseResult<TimeSpan>.Success(period.ToDuration().ToTimeSpan());
+        return new ParseResult<TimeSpan>.Success(period.ToDuration().ToTimeSpan()) { Warnings = success.Warnings };
     }
 
     /// <inheritdoc/>
@@ -70,7 +70,7 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         if (parseResult is not ParseResult<Period>.Success success)
         {
             var error = (ParseResult<Period>.Error)parseResult;
-            return new ParseResult<DateTimeOffset>.Error(error.Message);
+            return new ParseResult<DateTimeOffset>.Error(error.Message, error.Reason);
         }
 
         var period = success.Value;
@@ -80,7 +80,7 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
             ? AddPeriodNaive(anchorValue, period)
             : AddPeriodPrecise(anchorValue, period, timeZone);
 
-        return new ParseResult<DateTimeOffset>.Success(result);
+        return new ParseResult<DateTimeOffset>.Success(result) { Warnings = success.Warnings };
     }
 
     /// <inheritdoc/>
@@ -105,7 +105,7 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         if (duration.Length > MaxInputLength)
         {
             return new ParseResult<Period>.Error(
-                $"Duration input exceeds maximum length of {MaxInputLength} characters");
+                $"Duration input exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
         }
 
         return DurationParser.Parse(duration);

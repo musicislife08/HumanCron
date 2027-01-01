@@ -177,6 +177,7 @@ internal sealed partial class NaturalLanguageParser
     {
         var dayConstraints = new DayConstraints();
         var advancedConstraints = new AdvancedQuartzConstraints();
+        List<ParseWarning> warnings = [];
 
         // For monthly/yearly intervals, "on" means day-of-month or advanced Quartz features
         if (unit == IntervalUnit.Months || unit == IntervalUnit.Years)
@@ -189,6 +190,7 @@ internal sealed partial class NaturalLanguageParser
             var success = (ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Success)result;
             dayConstraints = success.Value.Item1;
             advancedConstraints = success.Value.Item2;
+            warnings.AddRange(success.Warnings);
         }
         else
         {
@@ -196,19 +198,22 @@ internal sealed partial class NaturalLanguageParser
             var result = ParseNonMonthlyDayConstraints(input, unit, specificDayMatch);
             if (result is ParseResult<DayConstraints>.Error error)
             {
-                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(error.Message);
+                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(error.Message, error.Reason);
             }
             var success = (ParseResult<DayConstraints>.Success)result;
             dayConstraints = success.Value;
+            warnings.AddRange(success.Warnings);
         }
 
         // Parse day lists and ranges (applies to all intervals)
         var listRangeResult = ParseDayListsAndRanges(input);
         if (listRangeResult is ParseResult<DayConstraints>.Error listError)
         {
-            return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(listError.Message);
+            return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(listError.Message, listError.Reason);
         }
         var listSuccess = (ParseResult<DayConstraints>.Success)listRangeResult;
+
+        warnings.AddRange(listSuccess.Warnings);
 
         // Merge day list/range constraints with existing constraints
         dayConstraints = dayConstraints with
@@ -218,7 +223,10 @@ internal sealed partial class NaturalLanguageParser
             DayEnd = listSuccess.Value.DayEnd ?? dayConstraints.DayEnd
         };
 
-        return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Success((dayConstraints, advancedConstraints));
+        return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Success((dayConstraints, advancedConstraints))
+        {
+            Warnings = warnings
+        };
     }
 
     /// <summary>
@@ -256,7 +264,7 @@ internal sealed partial class NaturalLanguageParser
                 if (!int.TryParse(lastOffsetMatch.Groups[1].ValueSpan, out var offset))
                 {
                     return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(
-                        $"Invalid offset: {lastOffsetMatch.Groups[1].Value}");
+                        $"Invalid offset: {lastOffsetMatch.Groups[1].Value}", ParseErrorReason.NotUnderstood);
                 }
                 lastDayOffset = offset;
             }
@@ -277,7 +285,7 @@ internal sealed partial class NaturalLanguageParser
             var dayString = lastDayOfWeekMatch.Groups[1].Value;
             if (!DayNames.TryGetValue(dayString, out var parsedDay))
             {
-                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error($"Invalid day: {dayString}");
+                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error($"Invalid day: {dayString}", ParseErrorReason.NotUnderstood);
             }
             dayOfWeek = parsedDay;
             isLastDayOfWeek = true;
@@ -288,12 +296,12 @@ internal sealed partial class NaturalLanguageParser
             if (!int.TryParse(weekdayNearestMatch.Groups[1].ValueSpan, out var day))
             {
                 return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(
-                    $"Invalid day: {weekdayNearestMatch.Groups[1].Value}");
+                    $"Invalid day: {weekdayNearestMatch.Groups[1].Value}", ParseErrorReason.NotUnderstood);
             }
             if (day < 1 || day > 31)
             {
                 return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(
-                    $"Day for weekday nearest must be 1-31, got: {day}");
+                    $"Day for weekday nearest must be 1-31, got: {day}", ParseErrorReason.NotUnderstood);
             }
             dayOfMonth = day;
             isNearestWeekday = true;
@@ -304,18 +312,18 @@ internal sealed partial class NaturalLanguageParser
             if (!int.TryParse(nthMatch.Groups[1].ValueSpan, out var nth))
             {
                 return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(
-                    $"Invalid occurrence number: {nthMatch.Groups[1].Value}");
+                    $"Invalid occurrence number: {nthMatch.Groups[1].Value}", ParseErrorReason.NotUnderstood);
             }
             if (nth < 1 || nth > 5)
             {
                 return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(
-                    $"Occurrence number must be 1-5, got: {nth}");
+                    $"Occurrence number must be 1-5, got: {nth}", ParseErrorReason.NotUnderstood);
             }
 
             var dayString = nthMatch.Groups[2].Value;
             if (!DayNames.TryGetValue(dayString, out var parsedDay))
             {
-                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error($"Invalid day: {dayString}");
+                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error($"Invalid day: {dayString}", ParseErrorReason.NotUnderstood);
             }
 
             nthOccurrence = nth;
@@ -341,7 +349,7 @@ internal sealed partial class NaturalLanguageParser
             }
             else
             {
-                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error($"Invalid day: {dayString}");
+                return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error($"Invalid day: {dayString}", ParseErrorReason.NotUnderstood);
             }
         }
         // Regular day-of-month: "on 15"
@@ -354,14 +362,14 @@ internal sealed partial class NaturalLanguageParser
                 if (!int.TryParse(daySpan, out var day))
                 {
                     return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(
-                        $"Invalid day of month: {daySpan.ToString()}");
+                        $"Invalid day of month: {daySpan.ToString()}", ParseErrorReason.NotUnderstood);
                 }
 
                 // Validate day of month is 1-31
                 if (day < 1 || day > 31)
                 {
                     return new ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error(
-                        $"Day of month must be 1-31, got: {day}");
+                        $"Day of month must be 1-31, got: {day}", ParseErrorReason.NotUnderstood);
                 }
 
                 dayOfMonth = day;
@@ -409,7 +417,7 @@ internal sealed partial class NaturalLanguageParser
 
             if (dayOfWeekList == null || dayOfWeekList.Count < 2)
             {
-                return new ParseResult<DayConstraints>.Error("Day-of-week list must contain at least 2 days");
+                return new ParseResult<DayConstraints>.Error("Day-of-week list must contain at least 2 days", ParseErrorReason.NotUnderstood);
             }
         }
         // Check for custom day-of-week range: "every tuesday-thursday"
@@ -420,12 +428,12 @@ internal sealed partial class NaturalLanguageParser
 
             if (!DayNames.TryGetValue(startDay, out var startDayOfWeek))
             {
-                return new ParseResult<DayConstraints>.Error($"Invalid day name: {startDay}");
+                return new ParseResult<DayConstraints>.Error($"Invalid day name: {startDay}", ParseErrorReason.NotUnderstood);
             }
 
             if (!DayNames.TryGetValue(endDay, out var endDayOfWeek))
             {
-                return new ParseResult<DayConstraints>.Error($"Invalid day name: {endDay}");
+                return new ParseResult<DayConstraints>.Error($"Invalid day name: {endDay}", ParseErrorReason.NotUnderstood);
             }
 
             dayOfWeekStart = startDayOfWeek;
@@ -442,12 +450,12 @@ internal sealed partial class NaturalLanguageParser
 
             if (!DayNames.TryGetValue(startDay, out var startDayOfWeek))
             {
-                return new ParseResult<DayConstraints>.Error($"Invalid day name: {startDay}");
+                return new ParseResult<DayConstraints>.Error($"Invalid day name: {startDay}", ParseErrorReason.NotUnderstood);
             }
 
             if (!DayNames.TryGetValue(endDay, out var endDayOfWeek))
             {
-                return new ParseResult<DayConstraints>.Error($"Invalid day name: {endDay}");
+                return new ParseResult<DayConstraints>.Error($"Invalid day name: {endDay}", ParseErrorReason.NotUnderstood);
             }
 
             switch (startDayOfWeek)
@@ -464,7 +472,7 @@ internal sealed partial class NaturalLanguageParser
                     // Use compact notation instead: "every tuesday-thursday"
                     return new ParseResult<DayConstraints>.Error(
                         $"Day ranges other than 'between monday and friday' (weekdays) or 'between saturday and sunday' (weekends) are not yet supported. Found: {startDay} to {endDay}. " +
-                        $"Try using compact notation instead: 'every {startDay}-{endDay}'");
+                        $"Try using compact notation instead: 'every {startDay}-{endDay}'", ParseErrorReason.NotUnderstood);
             }
             }
             else
@@ -485,7 +493,7 @@ internal sealed partial class NaturalLanguageParser
 
                 return new ParseResult<DayConstraints>.Error(
                     $"Day-of-month (on {dayOfMonthMatch.Groups[1].ValueSpan.ToString()}) is only valid with monthly (month/months) or yearly (year/years) intervals, not {unitName}. " +
-                    $"Did you mean to use a day-of-week instead? (e.g., 'every monday')");
+                    $"Did you mean to use a day-of-week instead? (e.g., 'every monday')", ParseErrorReason.NotUnderstood);
             }
 
             // Check for day-of-week with "on" prefix (e.g., "every hour on monday")
@@ -512,7 +520,7 @@ internal sealed partial class NaturalLanguageParser
                 }
                 else
                 {
-                    return new ParseResult<DayConstraints>.Error($"Invalid day: {dayString}");
+                    return new ParseResult<DayConstraints>.Error($"Invalid day: {dayString}", ParseErrorReason.NotUnderstood);
                 }
             }
             }

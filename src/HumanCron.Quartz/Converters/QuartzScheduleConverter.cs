@@ -6,6 +6,7 @@ using HumanCron.Quartz.Abstractions;
 using HumanCron.Quartz.Helpers;
 using Quartz;
 using System;
+using System.Linq;
 using NodaTime;
 // ReSharper disable MemberCanBePrivate.Global
 
@@ -93,13 +94,13 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
 
         if (string.IsNullOrWhiteSpace(naturalLanguage))
         {
-            return new ParseResult<IScheduleBuilder>.Error("Natural language input cannot be empty");
+            return new ParseResult<IScheduleBuilder>.Error("Natural language input cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
         if (naturalLanguage.Length > MaxInputLength)
         {
             return new ParseResult<IScheduleBuilder>.Error(
-                $"Natural language input exceeds maximum length of {MaxInputLength} characters");
+                $"Natural language input exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
         }
 
         // Step 1: Parse natural language to ScheduleSpec
@@ -107,10 +108,18 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         if (parseResult is not ParseResult<ScheduleSpec>.Success success)
         {
             var error = (ParseResult<ScheduleSpec>.Error)parseResult;
-            return new ParseResult<IScheduleBuilder>.Error(error.Message);
+            return new ParseResult<IScheduleBuilder>.Error(error.Message, error.Reason);
         }
 
         var spec = success.Value;
+
+        if (!TimeZoneConverter.TryToTimeZoneInfo(spec.TimeZone, out _))
+        {
+            return new ParseResult<IScheduleBuilder>.Error(
+                $"Quartz cannot use the time zone '{spec.TimeZone.Id}' because this computer does not recognize it. " +
+                "Use a named time zone such as 'America/New_York'.",
+                ParseErrorReason.NotSupportedByTarget);
+        }
 
         // Step 2: Build Quartz schedule from ScheduleSpec
         try
@@ -120,11 +129,17 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
             // Step 3: Apply misfire instruction to the schedule builder
             scheduleBuilder = MisfireInstructionHelper.ApplyMisfireInstruction(scheduleBuilder, misfireInstruction);
 
-            return new ParseResult<IScheduleBuilder>.Success(scheduleBuilder);
+            return new ParseResult<IScheduleBuilder>.Success(scheduleBuilder) { Warnings = success.Warnings };
         }
-        catch (Exception ex)
+        catch (FormatException ex) // Quartz rejects the cron expression, e.g. a year it does not support
         {
-            return new ParseResult<IScheduleBuilder>.Error("Failed to build Quartz schedule", ex);
+            return new ParseResult<IScheduleBuilder>.Error(
+                "Failed to build Quartz schedule", ParseErrorReason.NotSupportedByTarget, ex);
+        }
+        catch (NotSupportedException ex) // Calendar intervals cannot skip days, e.g. every 2 weeks on weekdays
+        {
+            return new ParseResult<IScheduleBuilder>.Error(
+                "Failed to build Quartz schedule", ParseErrorReason.NotSupportedByTarget, ex);
         }
     }
 
@@ -132,7 +147,7 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
     {
         if (scheduleBuilder == null)
         {
-            return new ParseResult<string>.Error("Schedule builder cannot be null");
+            return new ParseResult<string>.Error("Schedule builder cannot be null", ParseErrorReason.NotUnderstood);
         }
 
         // Step 1: Parse Quartz schedule to ScheduleSpec
@@ -140,14 +155,14 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         if (parseResult is not ParseResult<ScheduleSpec>.Success success)
         {
             var error = (ParseResult<ScheduleSpec>.Error)parseResult;
-            return new ParseResult<string>.Error(error.Message);
+            return new ParseResult<string>.Error(error.Message, error.Reason);
         }
 
         var spec = success.Value;
 
         // Step 2: Format ScheduleSpec to natural language
         var naturalLanguage = _formatter.Format(spec);
-        return new ParseResult<string>.Success(naturalLanguage);
+        return new ParseResult<string>.Success(naturalLanguage) { Warnings = success.Warnings };
     }
 
     /// <summary>
@@ -177,12 +192,12 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         if (parseResult is not ParseResult<ScheduleSpec>.Success success)
         {
             var error = (ParseResult<ScheduleSpec>.Error)parseResult;
-            return new ParseResult<DateTimeOffset?>.Error(error.Message);
+            return new ParseResult<DateTimeOffset?>.Error(error.Message, error.Reason);
         }
 
         var spec = success.Value;
         var startTime = _quartzBuilder.CalculateStartTime(spec, referenceTime);
-        return new ParseResult<DateTimeOffset?>.Success(startTime);
+        return new ParseResult<DateTimeOffset?>.Success(startTime) { Warnings = success.Warnings };
     }
 
     public ParseResult<TriggerBuilder<IJob>> CreateTriggerBuilder(
@@ -209,7 +224,7 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         if (scheduleResult is not ParseResult<IScheduleBuilder>.Success scheduleSuccess)
         {
             var error = (ParseResult<IScheduleBuilder>.Error)scheduleResult;
-            return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Exception);
+            return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Reason, error.Exception);
         }
 
         // Calculate start time (null if not needed)
@@ -217,7 +232,7 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         if (startTimeResult is not ParseResult<DateTimeOffset?>.Success startSuccess)
         {
             var error = (ParseResult<DateTimeOffset?>.Error)startTimeResult;
-            return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Exception);
+            return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Reason, error.Exception);
         }
 
         // Create TriggerBuilder with schedule and optional start time
@@ -225,12 +240,17 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
             .WithSchedule(scheduleSuccess.Value);
 
         // Set start time if calculated (for CalendarInterval schedules with constraints)
-        if (!startSuccess.Value.HasValue) return new ParseResult<TriggerBuilder<IJob>>.Success(triggerBuilder);
-        // Explicitly convert to UTC to ensure Quartz interprets it correctly
-        var startTimeUtc = startSuccess.Value.Value.ToUniversalTime();
-        triggerBuilder.StartAt(startTimeUtc);
+        if (startSuccess.Value is { } startTime)
+        {
+            // Explicitly convert to UTC to ensure Quartz interprets it correctly
+            triggerBuilder.StartAt(startTime.ToUniversalTime());
+        }
 
-        return new ParseResult<TriggerBuilder<IJob>>.Success(triggerBuilder);
+        // Both steps parse the same phrase, so the union drops the repeated warnings
+        return new ParseResult<TriggerBuilder<IJob>>.Success(triggerBuilder)
+        {
+            Warnings = [.. scheduleSuccess.Warnings.Union(startSuccess.Warnings)]
+        };
     }
 
     /// <inheritdoc/>
@@ -244,7 +264,7 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
         if (futureTimeResult is not ParseResult<DateTimeOffset>.Success success)
         {
             var error = (ParseResult<DateTimeOffset>.Error)futureTimeResult;
-            return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Exception);
+            return new ParseResult<TriggerBuilder<IJob>>.Error(error.Message, error.Reason, error.Exception);
         }
 
         var scheduleBuilder = MisfireInstructionHelper.ApplyMisfireInstruction(
@@ -255,6 +275,6 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
             .WithSchedule(scheduleBuilder)
             .StartAt(success.Value.ToUniversalTime());
 
-        return new ParseResult<TriggerBuilder<IJob>>.Success(triggerBuilder);
+        return new ParseResult<TriggerBuilder<IJob>>.Success(triggerBuilder) { Warnings = success.Warnings };
     }
 }

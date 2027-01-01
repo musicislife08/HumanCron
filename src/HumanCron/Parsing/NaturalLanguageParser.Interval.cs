@@ -36,7 +36,12 @@ internal sealed partial class NaturalLanguageParser
     private ParseResult<ScheduleSpec> ParseRangeStepPattern(Match match, string fullInput, ScheduleParserOptions options)
     {
         // Extract values from regex
-        var step = int.Parse(match.Groups[1].Value);
+        if (!int.TryParse(match.Groups[1].ValueSpan, out var step) || step > 1000)
+        {
+            return new ParseResult<ScheduleSpec>.Error(
+                $"Invalid interval number: {match.Groups[1].Value}. Use a whole number up to 1000, written with the digits 0-9", ParseErrorReason.NotUnderstood);
+        }
+
         var unitStr = match.Groups[2].Value.ToLowerInvariant();
         var startStr = match.Groups[3].Value;
         var startAmPm = match.Groups[4].Success ? match.Groups[4].Value : null;
@@ -45,16 +50,12 @@ internal sealed partial class NaturalLanguageParser
         var scopeStr = match.Groups[7].Value.ToLowerInvariant();
 
         // Parse range start/end with am/pm support for hours
-        int rangeStart, rangeEnd;
-        if (unitStr is "hour" or "hours" && (startAmPm != null || endAmPm != null))
+        var isHourRange = unitStr is "hour" or "hours";
+        if (!TryParseHour(startStr, isHourRange ? startAmPm : null, out var rangeStart) ||
+            !TryParseHour(endStr, isHourRange ? endAmPm : null, out var rangeEnd))
         {
-            rangeStart = ParseHour(startStr, startAmPm);
-            rangeEnd = ParseHour(endStr, endAmPm);
-        }
-        else
-        {
-            rangeStart = int.Parse(startStr);
-            rangeEnd = int.Parse(endStr);
+            return new ParseResult<ScheduleSpec>.Error(
+                $"Invalid range: {startStr} to {endStr}. Both ends must be whole numbers written with the digits 0-9", ParseErrorReason.NotUnderstood);
         }
 
         // Determine unit from step unit string
@@ -90,7 +91,11 @@ internal sealed partial class NaturalLanguageParser
         // Extract year constraint (from full input)
         var yearMatch = YearPattern().Match(fullInput);
         if (!yearMatch.Success) return new ParseResult<ScheduleSpec>.Success(spec);
-        var year = int.Parse(yearMatch.Groups[1].Value);
+        if (!int.TryParse(yearMatch.Groups[1].Value, out var year))
+        {
+            return new ParseResult<ScheduleSpec>.Error(
+                $"Invalid year: {yearMatch.Groups[1].Value}. Write it with the digits 0-9", ParseErrorReason.NotUnderstood);
+        }
         spec = spec with { Year = year };
 
         return new ParseResult<ScheduleSpec>.Success(spec);
@@ -111,7 +116,7 @@ internal sealed partial class NaturalLanguageParser
         if (!intervalMatch.Success && !specificDayMatch.Success && !isOnPattern)
         {
             return new ParseResult<(int, IntervalUnit)>.Error(
-                $"Unable to parse interval from: {input}. Expected format like 'every 30 minutes', 'every day', or 'every monday'");
+                $"Unable to parse interval from: {input}. Expected format like 'every 30 minutes', 'every day', or 'every monday'", ParseErrorReason.NotUnderstood);
         }
 
         // Parse interval value (default to 1 if not specified)
@@ -139,7 +144,7 @@ internal sealed partial class NaturalLanguageParser
                 var intervalSpan = intervalMatch.Groups[1].ValueSpan;
                 if (!int.TryParse(intervalSpan, out interval))
                 {
-                    return new ParseResult<(int, IntervalUnit)>.Error($"Invalid interval number: {intervalSpan.ToString()}");
+                    return new ParseResult<(int, IntervalUnit)>.Error($"Invalid interval number: {intervalSpan.ToString()}", ParseErrorReason.NotUnderstood);
                 }
             }
 
@@ -147,10 +152,10 @@ internal sealed partial class NaturalLanguageParser
             {
                 // Validate interval is positive
                 case <= 0:
-                    return new ParseResult<(int, IntervalUnit)>.Error("Interval must be a positive number (1 or greater)");
+                    return new ParseResult<(int, IntervalUnit)>.Error("Interval must be a positive number (1 or greater)", ParseErrorReason.NotUnderstood);
                 // Validate interval has reasonable upper bound
                 case > 1000:
-                    return new ParseResult<(int, IntervalUnit)>.Error($"Interval too large: {interval}. Maximum allowed is 1000.");
+                    return new ParseResult<(int, IntervalUnit)>.Error($"Interval too large: {interval}. Maximum allowed is 1000.", ParseErrorReason.NotUnderstood);
                 default:
                 {
                     // Parse unit from full word

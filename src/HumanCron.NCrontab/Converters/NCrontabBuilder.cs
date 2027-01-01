@@ -50,18 +50,11 @@ internal sealed class NCrontabBuilder
         var validation = Validate(spec);
         if (!validation.isValid)
         {
-            return new ParseResult<string>.Error(validation.errorMessage);
+            return new ParseResult<string>.Error(validation.errorMessage, ParseErrorReason.NotSupportedByTarget);
         }
 
-        try
-        {
-            var cronExpression = BuildCronExpression(spec);
-            return new ParseResult<string>.Success(cronExpression);
-        }
-        catch (Exception ex)
-        {
-            return new ParseResult<string>.Error("Failed to build NCrontab expression", ex);
-        }
+        var cronExpression = BuildCronExpression(spec);
+        return new ParseResult<string>.Success(cronExpression);
     }
 
     private static (bool isValid, string errorMessage) Validate(ScheduleSpec spec)

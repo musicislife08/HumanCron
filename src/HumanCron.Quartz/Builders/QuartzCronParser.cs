@@ -14,7 +14,7 @@ internal sealed partial class QuartzCronParser
     {
         if (string.IsNullOrWhiteSpace(cronExpression))
         {
-            return new ParseResult<ScheduleSpec>.Error("Cron expression cannot be empty");
+            return new ParseResult<ScheduleSpec>.Error("Cron expression cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
         // Use Span<T> to parse without allocating substring copies
@@ -26,7 +26,7 @@ internal sealed partial class QuartzCronParser
 
         if (partCount is < 6 or > 7)
         {
-            return new ParseResult<ScheduleSpec>.Error($"Quartz cron expressions must have 6 or 7 parts (got {partCount}). Format: second minute hour day month dayOfWeek [year]");
+            return new ParseResult<ScheduleSpec>.Error($"Quartz cron expressions must have 6 or 7 parts (got {partCount}). Format: second minute hour day month dayOfWeek [year]", ParseErrorReason.NotUnderstood);
         }
 
         var second = cronSpan[ranges[0]];
@@ -41,7 +41,7 @@ internal sealed partial class QuartzCronParser
         var (interval, unit) = DetermineInterval(second, minute, hour, day, dayOfWeek);
         if (interval == 0)
         {
-            return new ParseResult<ScheduleSpec>.Error($"Could not determine interval from cron expression: {cronExpression}");
+            return new ParseResult<ScheduleSpec>.Error($"Could not determine interval from cron expression: {cronExpression}", ParseErrorReason.NotUnderstood);
         }
 
         // Parse day-of-week if specified

@@ -103,14 +103,17 @@ internal sealed partial class NaturalLanguageParser
     /// Parse hour with optional am/pm suffix to 24-hour format
     /// Examples: "9" → 9, "9am" → 9, "9pm" → 21, "12am" → 0, "12pm" → 12
     /// </summary>
-    private static int ParseHour(string hourStr, string? amPm)
+    private static bool TryParseHour(string hourStr, string? amPm, out int hour)
     {
-        var hour = int.Parse(hourStr);
+        if (!int.TryParse(hourStr, out hour))
+        {
+            return false;
+        }
 
         if (string.IsNullOrEmpty(amPm))
         {
             // No am/pm specified, treat as 24-hour format
-            return hour;
+            return true;
         }
 
         var isAm = amPm.Equals("am", StringComparison.OrdinalIgnoreCase);
@@ -118,11 +121,15 @@ internal sealed partial class NaturalLanguageParser
         if (hour == 12)
         {
             // 12am = midnight (0), 12pm = noon (12)
-            return isAm ? 0 : 12;
+            hour = isAm ? 0 : 12;
+        }
+        else if (!isAm)
+        {
+            // 1-11am = 1-11, 1-11pm = 13-23
+            hour += 12;
         }
 
-        // 1-11am = 1-11, 1-11pm = 13-23
-        return isAm ? hour : hour + 12;
+        return true;
     }
 
     /// <summary>

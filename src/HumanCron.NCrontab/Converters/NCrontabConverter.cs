@@ -79,33 +79,34 @@ public sealed class NCrontabConverter : INCrontabConverter
 
         if (string.IsNullOrWhiteSpace(naturalLanguage))
         {
-            return new ParseResult<string>.Error("Natural language input cannot be empty");
+            return new ParseResult<string>.Error("Natural language input cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
         if (naturalLanguage.Length > MaxInputLength)
         {
             return new ParseResult<string>.Error(
-                $"Natural language input exceeds maximum length of {MaxInputLength} characters");
+                $"Natural language input exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
         }
 
         // Step 1: Parse natural language → ScheduleSpec
         var parseResult = _parser.Parse(naturalLanguage, options);
         if (parseResult is ParseResult<ScheduleSpec>.Error parseError)
         {
-            return new ParseResult<string>.Error(parseError.Message);
+            return new ParseResult<string>.Error(parseError.Message, parseError.Reason);
         }
 
-        var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
+        var parsed = (ParseResult<ScheduleSpec>.Success)parseResult;
 
         // Step 2: Build NCrontab cron from ScheduleSpec
-        var buildResult = _cronBuilder.Build(spec);
+        var buildResult = _cronBuilder.Build(parsed.Value);
         if (buildResult is ParseResult<string>.Error buildError)
         {
             return new ParseResult<string>.Error(
-                $"Failed to convert to NCrontab: {buildError.Message}", buildError.Exception);
+                $"Failed to convert to NCrontab: {buildError.Message}", buildError.Reason, buildError.Exception);
         }
 
-        return buildResult;
+        var built = (ParseResult<string>.Success)buildResult;
+        return built with { Warnings = [.. parsed.Warnings, .. built.Warnings] };
     }
 
     /// <inheritdoc/>
@@ -113,13 +114,13 @@ public sealed class NCrontabConverter : INCrontabConverter
     {
         if (string.IsNullOrWhiteSpace(ncrontabExpression))
         {
-            return new ParseResult<string>.Error("NCrontab expression cannot be empty");
+            return new ParseResult<string>.Error("NCrontab expression cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
         if (ncrontabExpression.Length > MaxInputLength)
         {
             return new ParseResult<string>.Error(
-                $"NCrontab expression exceeds maximum length of {MaxInputLength} characters");
+                $"NCrontab expression exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
         }
 
         // Step 1: Parse NCrontab cron → ScheduleSpec
@@ -127,20 +128,13 @@ public sealed class NCrontabConverter : INCrontabConverter
         if (parseResult is ParseResult<ScheduleSpec>.Error parseError)
         {
             return new ParseResult<string>.Error(
-                $"Failed to parse NCrontab expression: {parseError.Message}", parseError.Exception);
+                $"Failed to parse NCrontab expression: {parseError.Message}", parseError.Reason, parseError.Exception);
         }
 
-        var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
+        var parsed = (ParseResult<ScheduleSpec>.Success)parseResult;
 
-        try
-        {
-            // Step 2: Format ScheduleSpec → natural language
-            var naturalLanguage = _formatter.Format(spec);
-            return new ParseResult<string>.Success(naturalLanguage);
-        }
-        catch (Exception ex)
-        {
-            return new ParseResult<string>.Error("Failed to format schedule as natural language", ex);
-        }
+        // Step 2: Format ScheduleSpec → natural language
+        var naturalLanguage = _formatter.Format(parsed.Value);
+        return new ParseResult<string>.Success(naturalLanguage) { Warnings = parsed.Warnings };
     }
 }

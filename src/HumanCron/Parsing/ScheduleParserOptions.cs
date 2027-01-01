@@ -44,4 +44,13 @@ public sealed record ScheduleParserOptions
     /// </code>
     /// </summary>
     public TimeSpan? MinInterval { get; init; }
+
+    /// <summary>
+    /// What to do when the target cannot run exactly what the phrase says.
+    /// Default: <see cref="TranslationMode.Strict"/>.
+    ///
+    /// The fluent builder and the Hangfire AddOrUpdate text methods are always strict, because they
+    /// have no way to return a warning. Convert the phrase first to use relaxed mode there.
+    /// </summary>
+    public TranslationMode Mode { get; init; } = TranslationMode.Strict;
 }

@@ -143,6 +143,11 @@ internal sealed partial class UnixCronParser
         var stepParts = field.Split('/');
         var valueToValidate = stepParts[0];
 
+        if (stepParts.Length > 2)
+        {
+            return $"{fieldName} has invalid format: '{field}'";
+        }
+
         // Validate step value if present
         if (stepParts.Length == 2)
         {

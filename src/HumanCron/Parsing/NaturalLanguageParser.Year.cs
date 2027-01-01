@@ -32,7 +32,13 @@ internal sealed partial class NaturalLanguageParser
         var yearMatch = YearPattern().Match(input);
         if (yearMatch.Success)
         {
-            year = int.Parse(yearMatch.Groups[1].Value);
+            if (!int.TryParse(yearMatch.Groups[1].Value, out var parsedYear))
+            {
+                return new ParseResult<YearConstraint>.Error(
+                    $"Invalid year: {yearMatch.Groups[1].Value}. Write it with the digits 0-9", ParseErrorReason.NotUnderstood);
+            }
+
+            year = parsedYear;
         }
 
         return new ParseResult<YearConstraint>.Success(new YearConstraint { Year = year });

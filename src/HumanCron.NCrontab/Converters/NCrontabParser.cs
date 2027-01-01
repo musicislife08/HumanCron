@@ -20,118 +20,111 @@ internal sealed class NCrontabParser
     {
         if (string.IsNullOrWhiteSpace(cronExpression))
         {
-            return new ParseResult<ScheduleSpec>.Error("NCrontab expression cannot be empty");
+            return new ParseResult<ScheduleSpec>.Error("NCrontab expression cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
         var parts = cronExpression.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 6)
         {
-            return new ParseResult<ScheduleSpec>.Error($"NCrontab expressions must have 6 fields (got {parts.Length}). Format: second minute hour day month dayOfWeek");
+            return new ParseResult<ScheduleSpec>.Error($"NCrontab expressions must have 6 fields (got {parts.Length}). Format: second minute hour day month dayOfWeek", ParseErrorReason.NotUnderstood);
         }
 
-        try
+        var second = parts[0];
+        var minute = parts[1];
+        var hour = parts[2];
+        var day = parts[3];
+        var month = parts[4];
+        var dayOfWeek = parts[5];
+
+        // Validate field ranges before parsing
+        var validationError = ValidateFields(second, minute, hour, day, month, dayOfWeek);
+        if (validationError != null)
         {
-            var second = parts[0];
-            var minute = parts[1];
-            var hour = parts[2];
-            var day = parts[3];
-            var month = parts[4];
-            var dayOfWeek = parts[5];
-
-            // Validate field ranges before parsing
-            var validationError = ValidateFields(second, minute, hour, day, month, dayOfWeek);
-            if (validationError != null)
-            {
-                return new ParseResult<ScheduleSpec>.Error(validationError);
-            }
-
-            // Determine interval unit and value based on pattern
-            var (interval, unit) = DetermineInterval(second, minute, hour, day, dayOfWeek);
-            if (interval == 0)
-            {
-                return new ParseResult<ScheduleSpec>.Error($"Could not determine interval from NCrontab expression: {cronExpression}");
-            }
-
-            // Parse day-of-week if specified
-            var parsedDayOfWeek = ParseDayOfWeek(dayOfWeek);
-            var parsedDayPattern = ParseDayPattern(dayOfWeek);
-            var parsedDayOfWeekList = ParseDayOfWeekList(dayOfWeek);
-            var (dayOfWeekStart, dayOfWeekEnd) = ParseDayOfWeekRange(dayOfWeek);
-
-            // Parse time-of-day if specified
-            var timeOfDay = ParseTimeOfDay(minute, hour, unit);
-
-            // Parse month specifier
-            var monthSpecifier = ParseMonthSpecifier(month);
-
-            // Parse ranges and lists for second, minute, hour, and day fields
-            var (secondStart, secondEnd, secondStep) = ParseRange(second);
-            var (minuteStart, minuteEnd, minuteStep) = ParseRange(minute);
-            var (hourStart, hourEnd, hourStep) = ParseRange(hour);
-            var (dayStart, dayEnd, dayStep) = ParseRange(day);
-
-            var secondList = ParseList(second, 0, 59);
-            var minuteList = ParseList(minute, 0, 59);
-            var hourList = ParseList(hour, 0, 23);
-            var dayList = ParseList(day, 1, 31);
-
-            // Parse single day-of-month value
-            int? dayOfMonth = null;
-            if (day != "*" && !day.Contains('-') && !day.Contains(',') && !day.Contains('/'))
-            {
-                if (int.TryParse(day, out var dayValue) && dayValue is >= 1 and <= 31)
-                {
-                    dayOfMonth = dayValue;
-                }
-            }
-
-            // Parse single second value
-            int? secondValue = null;
-            if (second != "*" && !second.Contains('-') && !second.Contains(',') && !second.Contains('/'))
-            {
-                if (int.TryParse(second, out var secValue) && secValue is >= 0 and <= 59)
-                {
-                    secondValue = secValue;
-                }
-            }
-
-            var spec = new ScheduleSpec
-            {
-                Interval = interval,
-                Unit = unit,
-                DayOfWeek = parsedDayOfWeek,
-                DayPattern = parsedDayPattern,
-                DayOfWeekList = parsedDayOfWeekList,
-                DayOfWeekStart = dayOfWeekStart,
-                DayOfWeekEnd = dayOfWeekEnd,
-                DayOfMonth = dayOfMonth,
-                Month = monthSpecifier,
-                TimeOfDay = timeOfDay,
-                Second = secondValue,
-                SecondStart = secondStart,
-                SecondEnd = secondEnd,
-                SecondStep = secondStep,
-                SecondList = secondList,
-                MinuteStart = minuteStart,
-                MinuteEnd = minuteEnd,
-                MinuteStep = minuteStep,
-                MinuteList = minuteList,
-                HourStart = hourStart,
-                HourEnd = hourEnd,
-                HourStep = hourStep,
-                HourList = hourList,
-                DayStart = dayStart,
-                DayEnd = dayEnd,
-                DayStep = dayStep,
-                DayList = dayList
-            };
-
-            return new ParseResult<ScheduleSpec>.Success(spec);
+            return new ParseResult<ScheduleSpec>.Error(validationError, ParseErrorReason.NotUnderstood);
         }
-        catch (Exception ex)
+
+        // Determine interval unit and value based on pattern
+        var (interval, unit) = DetermineInterval(second, minute, hour, day, dayOfWeek);
+        if (interval == 0)
         {
-            return new ParseResult<ScheduleSpec>.Error("Failed to parse NCrontab expression", ex);
+            return new ParseResult<ScheduleSpec>.Error($"Could not determine interval from NCrontab expression: {cronExpression}", ParseErrorReason.NotSupportedByTarget);
         }
+
+        // Parse day-of-week if specified
+        var parsedDayOfWeek = ParseDayOfWeek(dayOfWeek);
+        var parsedDayPattern = ParseDayPattern(dayOfWeek);
+        var parsedDayOfWeekList = ParseDayOfWeekList(dayOfWeek);
+        var (dayOfWeekStart, dayOfWeekEnd) = ParseDayOfWeekRange(dayOfWeek);
+
+        // Parse time-of-day if specified
+        var timeOfDay = ParseTimeOfDay(minute, hour, unit);
+
+        // Parse month specifier
+        var monthSpecifier = ParseMonthSpecifier(month);
+
+        // Parse ranges and lists for second, minute, hour, and day fields
+        var (secondStart, secondEnd, secondStep) = ParseRange(second);
+        var (minuteStart, minuteEnd, minuteStep) = ParseRange(minute);
+        var (hourStart, hourEnd, hourStep) = ParseRange(hour);
+        var (dayStart, dayEnd, dayStep) = ParseRange(day);
+
+        var secondList = ParseList(second, 0, 59);
+        var minuteList = ParseList(minute, 0, 59);
+        var hourList = ParseList(hour, 0, 23);
+        var dayList = ParseList(day, 1, 31);
+
+        // Parse single day-of-month value
+        int? dayOfMonth = null;
+        if (day != "*" && !day.Contains('-') && !day.Contains(',') && !day.Contains('/'))
+        {
+            if (int.TryParse(day, out var dayValue) && dayValue is >= 1 and <= 31)
+            {
+                dayOfMonth = dayValue;
+            }
+        }
+
+        // Parse single second value
+        int? secondValue = null;
+        if (second != "*" && !second.Contains('-') && !second.Contains(',') && !second.Contains('/'))
+        {
+            if (int.TryParse(second, out var secValue) && secValue is >= 0 and <= 59)
+            {
+                secondValue = secValue;
+            }
+        }
+
+        var spec = new ScheduleSpec
+        {
+            Interval = interval,
+            Unit = unit,
+            DayOfWeek = parsedDayOfWeek,
+            DayPattern = parsedDayPattern,
+            DayOfWeekList = parsedDayOfWeekList,
+            DayOfWeekStart = dayOfWeekStart,
+            DayOfWeekEnd = dayOfWeekEnd,
+            DayOfMonth = dayOfMonth,
+            Month = monthSpecifier,
+            TimeOfDay = timeOfDay,
+            Second = secondValue,
+            SecondStart = secondStart,
+            SecondEnd = secondEnd,
+            SecondStep = secondStep,
+            SecondList = secondList,
+            MinuteStart = minuteStart,
+            MinuteEnd = minuteEnd,
+            MinuteStep = minuteStep,
+            MinuteList = minuteList,
+            HourStart = hourStart,
+            HourEnd = hourEnd,
+            HourStep = hourStep,
+            HourList = hourList,
+            DayStart = dayStart,
+            DayEnd = dayEnd,
+            DayStep = dayStep,
+            DayList = dayList
+        };
+
+        return new ParseResult<ScheduleSpec>.Success(spec);
     }
 
     private static (int interval, IntervalUnit unit) DetermineInterval(string second, string minute, string hour, string day, string dayOfWeek)

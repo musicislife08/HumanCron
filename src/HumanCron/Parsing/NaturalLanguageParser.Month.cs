@@ -172,12 +172,12 @@ internal sealed partial class NaturalLanguageParser
 
             if (!MonthNames.TryGetValue(monthString, out var monthNum))
             {
-                return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {monthString}");
+                return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {monthString}", ParseErrorReason.NotUnderstood);
             }
 
             if (!int.TryParse(dayString, out var day) || day < 1 || day > 31)
             {
-                return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid day of month: {dayString}. Must be 1-31.");
+                return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid day of month: {dayString}. Must be 1-31.", ParseErrorReason.NotUnderstood);
             }
 
             monthSpecifier = new MonthSpecifier.Single(monthNum);
@@ -195,7 +195,7 @@ internal sealed partial class NaturalLanguageParser
 
                 if (months == null || months.Count < 2)
                 {
-                    return new ParseResult<(MonthConstraints, int?)>.Error("Month list must contain at least 2 months");
+                    return new ParseResult<(MonthConstraints, int?)>.Error("Month list must contain at least 2 months", ParseErrorReason.NotUnderstood);
                 }
 
                 monthSpecifier = new MonthSpecifier.List(months);
@@ -214,14 +214,14 @@ internal sealed partial class NaturalLanguageParser
                     {
                         if (!MonthNames.TryGetValue(monthStr, out var monthNum))
                         {
-                            return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {monthStr}");
+                            return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {monthStr}", ParseErrorReason.NotUnderstood);
                         }
                         months.Add(monthNum);
                     }
 
                     if (months.Count < 2)
                     {
-                        return new ParseResult<(MonthConstraints, int?)>.Error("Month list must contain at least 2 months");
+                        return new ParseResult<(MonthConstraints, int?)>.Error("Month list must contain at least 2 months", ParseErrorReason.NotUnderstood);
                     }
 
                     monthSpecifier = new MonthSpecifier.List(months);
@@ -237,17 +237,17 @@ internal sealed partial class NaturalLanguageParser
 
                         if (!MonthNames.TryGetValue(startMonth, out var startMonthNum))
                         {
-                            return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {startMonth}");
+                            return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {startMonth}", ParseErrorReason.NotUnderstood);
                         }
 
                         if (!MonthNames.TryGetValue(endMonth, out var endMonthNum))
                         {
-                            return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {endMonth}");
+                            return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {endMonth}", ParseErrorReason.NotUnderstood);
                         }
 
                         if (startMonthNum >= endMonthNum)
                         {
-                            return new ParseResult<(MonthConstraints, int?)>.Error($"Month range start ({startMonth}) must be before end ({endMonth})");
+                            return new ParseResult<(MonthConstraints, int?)>.Error($"Month range start ({startMonth}) must be before end ({endMonth})", ParseErrorReason.NotUnderstood);
                         }
 
                         monthSpecifier = new MonthSpecifier.Range(startMonthNum, endMonthNum);
@@ -262,7 +262,7 @@ internal sealed partial class NaturalLanguageParser
 
                             if (!MonthNames.TryGetValue(monthString, out var monthNum))
                             {
-                                return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {monthString}");
+                                return new ParseResult<(MonthConstraints, int?)>.Error($"Invalid month name: {monthString}", ParseErrorReason.NotUnderstood);
                             }
 
                             monthSpecifier = new MonthSpecifier.Single(monthNum);

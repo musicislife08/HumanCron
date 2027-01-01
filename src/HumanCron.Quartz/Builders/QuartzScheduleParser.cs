@@ -25,7 +25,7 @@ internal sealed class QuartzScheduleParser : IQuartzScheduleParser
     {
         if (scheduleBuilder == null)
         {
-            return new ParseResult<ScheduleSpec>.Error("Schedule builder cannot be null");
+            return new ParseResult<ScheduleSpec>.Error("Schedule builder cannot be null", ParseErrorReason.NotUnderstood);
         }
 
         // Build a temporary trigger to extract the schedule details
@@ -42,14 +42,14 @@ internal sealed class QuartzScheduleParser : IQuartzScheduleParser
     {
         if (trigger == null)
         {
-            return new ParseResult<ScheduleSpec>.Error("Trigger cannot be null");
+            return new ParseResult<ScheduleSpec>.Error("Trigger cannot be null", ParseErrorReason.NotUnderstood);
         }
 
         return trigger switch
         {
             ICronTrigger cronTrigger => ParseCronTrigger(cronTrigger),
             ICalendarIntervalTrigger calendarTrigger => ParseCalendarIntervalTrigger(calendarTrigger),
-            _ => new ParseResult<ScheduleSpec>.Error($"Unsupported trigger type: {trigger.GetType().Name}")
+            _ => new ParseResult<ScheduleSpec>.Error($"Unsupported trigger type: {trigger.GetType().Name}", ParseErrorReason.NotSupportedByTarget)
         };
     }
 
@@ -58,7 +58,7 @@ internal sealed class QuartzScheduleParser : IQuartzScheduleParser
         var cronExpression = cronTrigger.CronExpressionString;
         if (string.IsNullOrEmpty(cronExpression))
         {
-            return new ParseResult<ScheduleSpec>.Error("Cron trigger has no cron expression");
+            return new ParseResult<ScheduleSpec>.Error("Cron trigger has no cron expression", ParseErrorReason.NotUnderstood);
         }
 
         var result = _cronParser.Parse(cronExpression);
@@ -67,8 +67,7 @@ internal sealed class QuartzScheduleParser : IQuartzScheduleParser
         if (result is not ParseResult<ScheduleSpec>.Success success) return result;
         var dateTimeZone = TimeZoneConverter.ToDateTimeZone(cronTrigger.TimeZone);
         var spec = success.Value with { TimeZone = dateTimeZone };
-        return new ParseResult<ScheduleSpec>.Success(spec);
-
+        return success with { Value = spec };
     }
 
     private ParseResult<ScheduleSpec> ParseCalendarIntervalTrigger(ICalendarIntervalTrigger calendarTrigger)
@@ -84,7 +83,7 @@ internal sealed class QuartzScheduleParser : IQuartzScheduleParser
         if (interval == 0)
         {
             return new ParseResult<ScheduleSpec>.Error(
-                $"Unsupported calendar interval unit: {calendarTrigger.RepeatIntervalUnit}");
+                $"Unsupported calendar interval unit: {calendarTrigger.RepeatIntervalUnit}", ParseErrorReason.NotSupportedByTarget);
         }
 
         var spec = new ScheduleSpec
