@@ -1,16 +1,18 @@
-using HumanCron.Models.Internal;
 using HumanCron.Abstractions;
 using HumanCron.Models;
+using HumanCron.Models.Internal;
 using HumanCron.Validation;
+using NodaTime;
+using System;
 
 namespace HumanCron.Parsing;
 
 /// <summary>
-/// Parses natural language schedule descriptions into ScheduleSpec
+/// Parses natural language schedule descriptions into ScheduleSpec.
+/// Every word must be used. Text that no clause uses is an error that quotes the text.
 /// INTERNAL: Used internally by converters
-/// PARTIAL: Main Parse() method and class declaration
 /// </summary>
-internal sealed partial class NaturalLanguageParser : IScheduleParser
+internal sealed class NaturalLanguageParser : IScheduleParser
 {
     public ParseResult<ScheduleSpec> Parse(string naturalLanguage, ScheduleParserOptions options)
     {
@@ -19,185 +21,97 @@ internal sealed partial class NaturalLanguageParser : IScheduleParser
             return new ParseResult<ScheduleSpec>.Error("Input cannot be empty", ParseErrorReason.NotUnderstood);
         }
 
-        var input = naturalLanguage.Trim();
-
-        // Check if this is an "on" pattern (for advanced Quartz features with months)
-        var isOnPattern = input.StartsWith("on ", System.StringComparison.OrdinalIgnoreCase);
-
-        // Validate "every" or "on" is present
-        if (!input.StartsWith("every", System.StringComparison.OrdinalIgnoreCase) && !isOnPattern)
+        var text = naturalLanguage.Trim();
+        if (text.EndsWith('.'))
         {
-            return new ParseResult<ScheduleSpec>.Error("All schedules must start with 'every' or 'on'. For example: 'every 30 minutes', 'every day', 'on last day in january'", ParseErrorReason.NotUnderstood);
+            text = text[..^1]; // the end of a sentence, not a word
         }
 
-        // Check for range+step pattern FIRST (highest priority, most specific)
-        // "every 5 minutes between 0 and 30 of each hour"
-        var rangeStepMatch = RangeStepPattern().Match(input);
-        if (rangeStepMatch.Success)
+        var phrase = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        return Read(phrase, options.TimeZone, options.Mode) switch
         {
-            var rangeStepResult = ParseRangeStepPattern(rangeStepMatch, input, options);
-            return rangeStepResult is ParseResult<ScheduleSpec>.Success rangeStepSuccess
-                ? ApplyMinIntervalFloor(rangeStepSuccess, naturalLanguage, options)
-                : rangeStepResult;
-        }
+            ParseResult<ScheduleSpec>.Success parsed => ApplyMinIntervalFloor(parsed, naturalLanguage, options),
+            ParseResult<ScheduleSpec>.Error error => AddSuggestion(error, phrase, options.TimeZone),
+            var result => result
+        };
+    }
 
-        // Check for specific day patterns first (e.g., "every monday", "every weekday")
-        // These don't have explicit interval units, so they need special handling
-        var specificDayMatch = SpecificDayPattern().Match(input);
-
-        // Extract interval and unit - REFACTORED
-        // Parse interval using extracted method for better maintainability
-        var intervalResult = TryParseInterval(input, isOnPattern, specificDayMatch);
-        if (intervalResult is ParseResult<(int, IntervalUnit)>.Error intervalError)
-        {
-            return new ParseResult<ScheduleSpec>.Error(intervalError.Message, intervalError.Reason);
-        }
-        var intervalSuccess = (ParseResult<(int, IntervalUnit)>.Success)intervalResult;
-        var (interval, unit) = intervalSuccess.Value;
-
-        // Extract time constraints (optional) - REFACTORED
-        // Parse time constraints using extracted method for better maintainability
-        var timeConstraintResult = TryParseTimeConstraints(input);
-        if (timeConstraintResult is ParseResult<TimeConstraints>.Error timeError)
-        {
-            return new ParseResult<ScheduleSpec>.Error(timeError.Message, timeError.Reason);
-        }
-        var timeSuccess = (ParseResult<TimeConstraints>.Success)timeConstraintResult;
-        var timeConstraints = timeSuccess.Value;
-
-        var timeOfDay = timeConstraints.TimeOfDay;
-
-        // Extract day specifier (optional, context-aware) - REFACTORED
-        // Parse day constraints using extracted method for better maintainability
-        var dayConstraintResult = TryParseDayConstraints(input, unit, specificDayMatch);
-        if (dayConstraintResult is ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Error dayError)
-        {
-            return new ParseResult<ScheduleSpec>.Error(dayError.Message, dayError.Reason);
-        }
-        var daySuccess = (ParseResult<(DayConstraints, AdvancedQuartzConstraints)>.Success)dayConstraintResult;
-        var (dayConstraints, advancedQuartzConstraints) = daySuccess.Value;
-
-        var dayOfWeek = dayConstraints.DayOfWeek;
-        var dayPattern = dayConstraints.DayPattern;
-        var dayOfMonth = dayConstraints.DayOfMonth;
-        var dayOfWeekList = dayConstraints.DayOfWeekList;
-        var dayOfWeekStart = dayConstraints.DayOfWeekStart;
-        var dayOfWeekEnd = dayConstraints.DayOfWeekEnd;
-
-        var isLastDay = advancedQuartzConstraints.IsLastDay;
-        var isLastDayOfWeek = advancedQuartzConstraints.IsLastDayOfWeek;
-        var lastDayOffset = advancedQuartzConstraints.LastDayOffset;
-        var isNearestWeekday = advancedQuartzConstraints.IsNearestWeekday;
-        var nthOccurrence = advancedQuartzConstraints.NthOccurrence;
-
-        // Extract month constraints (optional) - REFACTORED
-        // Parse month constraints using extracted method for better maintainability
-        var monthConstraintResult = TryParseMonthConstraints(input, dayOfMonth);
-        if (monthConstraintResult is ParseResult<(MonthConstraints, int?)>.Error monthError)
-        {
-            return new ParseResult<ScheduleSpec>.Error(monthError.Message, monthError.Reason);
-        }
-        var monthSuccess = (ParseResult<(MonthConstraints, int?)>.Success)monthConstraintResult;
-        var (monthConstraints, updatedDayOfMonth) = monthSuccess.Value;
-
-        var monthSpecifier = monthConstraints.Specifier;
-        dayOfMonth = updatedDayOfMonth; // May be updated by combined month+day pattern
-
-        // Note: We allow month intervals combined with month selection for patterns like:
-        // "every month on 15 in january,april,july,october" = 15th of specific months
-        // This maps to cron: "0 0 15 1,4,7,10 *"
-
-        // Minute/hour/day lists and ranges already parsed - just assign values
-        var minuteList = timeConstraints.MinuteList;
-        var minuteStart = timeConstraints.MinuteStart;
-        var minuteEnd = timeConstraints.MinuteEnd;
-        var hourList = timeConstraints.HourList;
-        var hourStart = timeConstraints.HourStart;
-        var hourEnd = timeConstraints.HourEnd;
-        var dayList = dayConstraints.DayList;
-        var dayStart = dayConstraints.DayStart;
-        var dayEnd = dayConstraints.DayEnd;
-
-        // Extract year constraint (optional) - REFACTORED
-        var yearConstraintResult = TryParseYearConstraint(input);
-        if (yearConstraintResult is ParseResult<YearConstraint>.Error yearError)
-        {
-            return new ParseResult<ScheduleSpec>.Error(yearError.Message, yearError.Reason);
-        }
-        var yearSuccess = (ParseResult<YearConstraint>.Success)yearConstraintResult;
-        var year = yearSuccess.Value.Year;
-
-        // Validate DayOfWeek and DayPattern are mutually exclusive (should not happen due to parsing logic, but defensive check)
-        if (dayOfWeek.HasValue && dayPattern.HasValue)
+    private static ParseResult<ScheduleSpec> Read(string phrase, DateTimeZone timeZone, TranslationMode mode)
+    {
+        if (!phrase.StartsWith("every", StringComparison.OrdinalIgnoreCase) &&
+            !phrase.StartsWith("on ", StringComparison.OrdinalIgnoreCase))
         {
             return new ParseResult<ScheduleSpec>.Error(
-                "Cannot specify both a specific day and a day pattern (internal parsing error)", ParseErrorReason.NotUnderstood);
+                "All schedules must start with 'every' or 'on'. For example: 'every 30 minutes', 'every day', 'on last day in january'",
+                ParseErrorReason.NotUnderstood);
         }
 
-        var spec = new ScheduleSpec
+        return PhraseReader.Read(phrase, timeZone) switch
         {
-            Interval = interval,
-            Unit = unit,
-            DayOfWeek = dayOfWeek,
-            DayPattern = dayPattern,
-            DayOfMonth = dayOfMonth,
-            DayOfWeekList = dayOfWeekList,
-            DayOfWeekStart = dayOfWeekStart,
-            DayOfWeekEnd = dayOfWeekEnd,
-            Month = monthSpecifier,
-            TimeOfDay = timeOfDay,
-            TimeZone = options.TimeZone,
-            IsLastDay = isLastDay,
-            IsLastDayOfWeek = isLastDayOfWeek,
-            LastDayOffset = lastDayOffset,
-            IsNearestWeekday = isNearestWeekday,
-            NthOccurrence = nthOccurrence,
-            MinuteList = minuteList,
-            MinuteStart = minuteStart,
-            MinuteEnd = minuteEnd,
-            HourList = hourList,
-            HourStart = hourStart,
-            HourEnd = hourEnd,
-            DayList = dayList,
-            DayStart = dayStart,
-            DayEnd = dayEnd,
-            Year = year
+            ParseResult<ClausePhrase>.Success(var clauses) => PhraseRules.Apply(clauses, mode),
+            ParseResult<ClausePhrase>.Error error =>
+                new ParseResult<ScheduleSpec>.Error(error.Message, error.Reason, error.Exception),
+            var result => throw new InvalidOperationException($"Unknown parse result: {result.GetType().Name}")
         };
-
-        var parsed = new ParseResult<ScheduleSpec>.Success(spec)
-        {
-            Warnings =
-            [
-                .. intervalSuccess.Warnings,
-                .. timeSuccess.Warnings,
-                .. daySuccess.Warnings,
-                .. monthSuccess.Warnings,
-                .. yearSuccess.Warnings
-            ]
-        };
-
-        return ApplyMinIntervalFloor(parsed, naturalLanguage, options);
     }
 
     /// <summary>
-    /// Enforces ScheduleParserOptions.MinInterval (if set) against a fully-built spec, right
-    /// before it is returned. Shared by both Parse's normal tail
-    /// and the range+step early-return path, since both produce a final ScheduleSpec that needs
-    /// the same floor check.
+    /// Say what to write instead, but only when that phrase works
+    /// </summary>
+    private static ParseResult<ScheduleSpec> AddSuggestion(ParseResult<ScheduleSpec>.Error error, string phrase, DateTimeZone timeZone)
+    {
+        var suggestion = NearMissRewriter.Rewrite(phrase);
+
+        return Read(suggestion, timeZone, TranslationMode.Strict) is ParseResult<ScheduleSpec>.Success
+            ? error with { Message = $"{error.Message} Try \"{suggestion}\"." }
+            : error;
+    }
+
+    /// <summary>
+    /// Enforces ScheduleParserOptions.MinInterval (if set). In relaxed mode the schedule that will run can
+    /// differ from the phrase, so the converter checks the final schedule instead.
     /// </summary>
     private static ParseResult<ScheduleSpec> ApplyMinIntervalFloor(
         ParseResult<ScheduleSpec>.Success parsed, string naturalLanguage, ScheduleParserOptions options)
     {
-        if (options.MinInterval is { } minInterval)
+        if (options.Mode == TranslationMode.Strict && options.MinInterval is { } minInterval &&
+            TightestGapCalculator.Calculate(parsed.Value) < minInterval)
         {
-            var tightestGap = TightestGapCalculator.Calculate(parsed.Value);
-            if (tightestGap < minInterval)
-            {
-                return new ParseResult<ScheduleSpec>.Error(
-                    $"'{naturalLanguage}' runs more often than the minimum allowed interval of {FormatFloor(minInterval)}", ParseErrorReason.BelowMinInterval);
-            }
+            return new ParseResult<ScheduleSpec>.Error(
+                $"'{naturalLanguage}' runs more often than the minimum allowed interval of {FormatFloor(minInterval)}",
+                ParseErrorReason.BelowMinInterval);
         }
 
         return parsed;
+    }
+
+    /// <summary>
+    /// Format a TimeSpan floor value for the MinInterval violation error message, in the
+    /// largest whole unit that evenly divides it (e.g. 15 minutes, 2 hours, 1 day).
+    /// Not a general-purpose duration formatter - scoped to this one error message.
+    /// </summary>
+    private static string FormatFloor(TimeSpan floor)
+    {
+        if (floor.Ticks % TimeSpan.TicksPerDay == 0 && floor.Ticks / TimeSpan.TicksPerDay >= 1)
+        {
+            var days = floor.Ticks / TimeSpan.TicksPerDay;
+            return days == 1 ? "1 day" : $"{days} days";
+        }
+
+        if (floor.Ticks % TimeSpan.TicksPerHour == 0 && floor.Ticks / TimeSpan.TicksPerHour >= 1)
+        {
+            var hours = floor.Ticks / TimeSpan.TicksPerHour;
+            return hours == 1 ? "1 hour" : $"{hours} hours";
+        }
+
+        if (floor.Ticks % TimeSpan.TicksPerMinute == 0 && floor.Ticks / TimeSpan.TicksPerMinute >= 1)
+        {
+            var minutes = floor.Ticks / TimeSpan.TicksPerMinute;
+            return minutes == 1 ? "1 minute" : $"{minutes} minutes";
+        }
+
+        var seconds = (long)floor.TotalSeconds;
+        return seconds == 1 ? "1 second" : $"{seconds} seconds";
     }
 }

@@ -158,9 +158,10 @@ internal sealed record ScheduleSpec
     public bool IsLastDayOfWeek { get; init; }
 
     /// <summary>
-    /// Offset from last day (L-N in day field)
-    /// "3rd to last day" or "day before last" → LastDayOffset = 3 or 1
-    /// Generates: "L-3" or "L-1"
+    /// Days before the last day of the month (L-N in day field)
+    /// "3rd to last day" or "day before last" → LastDayOffset = 2 or 1
+    /// Generates: "L-2" or "L-1"
+    /// The last day itself ("1st to last day") is IsLastDay, never an offset of 0
     /// </summary>
     public int? LastDayOffset { get; init; }
 
@@ -254,6 +255,14 @@ internal sealed record ScheduleSpec
     /// Cron: "0 9-17/2 * * *" → HourStart = 9, HourEnd = 17, HourStep = 2
     /// </summary>
     public int? HourStep { get; init; }
+
+    /// <summary>
+    /// True when the hour range was written as clock times and the schedule runs inside the hour, so
+    /// nothing may run after HourEnd:00.
+    /// "every 30 minutes between 9am and 5pm" → true, the last run is 5:00pm
+    /// "every 30 minutes between hours 9 and 17" → false, hour 17 includes 5:30pm
+    /// </summary>
+    public bool EndsOnTheHour { get; init; }
 
     /// <summary>
     /// Hour list (0-23) - null if not specified

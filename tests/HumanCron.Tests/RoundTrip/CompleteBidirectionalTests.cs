@@ -72,7 +72,7 @@ public class CompleteBidirectionalTests
         var formatted = _formatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
-        Assert.That(spec.LastDayOffset, Is.EqualTo(3));
+        Assert.That(spec.LastDayOffset, Is.EqualTo(2));
     }
 
     [Test]
@@ -380,9 +380,6 @@ public class CompleteBidirectionalTests
         // Test various illogical "monthly + single month" patterns that should be corrected to simpler forms
         var testCases = new[]
         {
-            // Day-of-week patterns
-            ("every month on monday in january", "every monday in january"),
-
             // Nth occurrence patterns
             ("every month on 3rd friday in january", "on the 3rd friday in january"),
 

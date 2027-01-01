@@ -104,9 +104,10 @@ public class QuartzAdvancedFeaturesTests
         // Act
         var scheduleBuilder = _quartzBuilder.Build(spec);
 
-        // Assert - Should generate "0 0 0 L-3 * ?"
+        // Assert - the last day is the 1st to last day, so the 3rd is 2 days before it
         Assert.That(scheduleBuilder, Is.TypeOf<CronScheduleBuilder>(),
             "Should use CronScheduleBuilder for last-minus-offset pattern");
+        Assert.That(((ICronTrigger)scheduleBuilder.Build()).CronExpressionString, Is.EqualTo("0 0 0 L-2 * ?"));
     }
 
     [Test]

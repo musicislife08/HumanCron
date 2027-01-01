@@ -286,4 +286,22 @@ public class TightestGapCalculatorTests
 
         Assert.That(gap, Is.EqualTo(TimeSpan.FromMinutes(20)));
     }
+
+    [TestCase(5, (int)IntervalUnit.Minutes, 5 * 60)]
+    [TestCase(30, (int)IntervalUnit.Seconds, 30)]
+    [TestCase(2, (int)IntervalUnit.Hours, 2 * 3600)]
+    public void Calculate_ShortIntervalOnWeekday_ReturnsInterval(int interval, int unitValue, int expectedSeconds)
+    {
+        var spec = PlainInterval(interval, (IntervalUnit)unitValue) with { DayOfWeek = DayOfWeek.Monday };
+
+        Assert.That(TightestGapCalculator.Calculate(spec), Is.EqualTo(TimeSpan.FromSeconds(expectedSeconds)));
+    }
+
+    [Test]
+    public void Calculate_MinutesInsideHours_ReturnsInterval()
+    {
+        var spec = PlainInterval(5, IntervalUnit.Minutes) with { HourList = [9, 12] };
+
+        Assert.That(TightestGapCalculator.Calculate(spec), Is.EqualTo(TimeSpan.FromMinutes(5)));
+    }
 }

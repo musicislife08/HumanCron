@@ -138,7 +138,7 @@ internal sealed class QuartzCronBuilder
 
         // Advanced Quartz features in day field (L, W)
 
-        // Last day offset: "3rd to last day" → "L-3"
+        // Last day offset: "3rd to last day" → "L-2"
         if (spec.LastDayOffset.HasValue)
         {
             return $"L-{spec.LastDayOffset.Value}";

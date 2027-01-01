@@ -15,6 +15,13 @@ internal static class TightestGapCalculator
 {
     internal static TimeSpan Calculate(ScheduleSpec spec)
     {
+        // Seconds, minutes and hours repeat inside the day, so neither the chosen days nor a coarser
+        // list or range makes the gap any longer.
+        if (spec.Unit == IntervalUnit.Seconds)
+        {
+            return PlainIntervalGap(spec.Interval, spec.Unit);
+        }
+
         if (spec.MinuteList is { Count: > 0 } minuteList)
         {
             return MinuteListGap(minuteList);
@@ -25,6 +32,11 @@ internal static class TightestGapCalculator
             return TimeSpan.FromMinutes(spec.MinuteStep ?? 1);
         }
 
+        if (spec.Unit == IntervalUnit.Minutes)
+        {
+            return PlainIntervalGap(spec.Interval, spec.Unit);
+        }
+
         if (spec.HourList is { Count: > 0 } hourList)
         {
             return HourListGap(hourList);
@@ -33,6 +45,11 @@ internal static class TightestGapCalculator
         if (spec.HourStart.HasValue)
         {
             return TimeSpan.FromHours(spec.HourStep ?? 1);
+        }
+
+        if (spec.Unit == IntervalUnit.Hours)
+        {
+            return PlainIntervalGap(spec.Interval, spec.Unit);
         }
 
         if (IsAtMostDaily(spec))
@@ -79,7 +96,7 @@ internal static class TightestGapCalculator
     private static TimeSpan HourListGap(IReadOnlyList<int> sortedHours) =>
         TimeSpan.FromHours(sortedHours.Count == 1 ? 24 : CyclicMinGap(sortedHours, 24));
 
-    // sortedValues must already be sorted ascending (ParseListNotation guarantees this).
+    // sortedValues must already be sorted ascending (the parser guarantees this).
     private static int CyclicMinGap(IReadOnlyList<int> sortedValues, int cycleLength)
     {
         var minGap = cycleLength - sortedValues[^1] + sortedValues[0]; // wraparound baseline

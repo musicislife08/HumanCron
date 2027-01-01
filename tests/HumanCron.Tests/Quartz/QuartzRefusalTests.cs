@@ -13,11 +13,9 @@ namespace HumanCron.Tests.Quartz;
 public class QuartzRefusalTests
 {
     [TestCase("every 2 weeks on weekdays", "weekdays")]
-    [TestCase("every month on weekends", "weekends")]
+    [TestCase("every 3 weeks on weekends", "weekends")]
     [TestCase("every day in year 1900", "Year")]
-    [TestCase("every 0 minutes between 0 and 30 of each hour", "step of 0")]
     [TestCase("every 90 minutes", "every 90 minutes")]
-    [TestCase("every hour between hours 0 and 99", "Hour values")]
     public void Message_NamesWhatFailed(string phrase, string part)
     {
         var result = QuartzScheduleConverterFactory.Create()

@@ -1,4 +1,5 @@
 using HumanCron.Converters.Unix;
+using HumanCron.Models;
 using HumanCron.NCrontab.Converters;
 using HumanCron.Parsing;
 using HumanCron.Quartz;
@@ -39,7 +40,24 @@ public class BadInputTests
         "every 99999999999 days",
         "every month on the 99999999999th",
         "every month on 99999999999th to last day",
-        "on january 99"
+        "on january 99",
+        "every",
+        "on",
+        "every ,",
+        "every , ,",
+        "every \u0663 days",
+        "every day at hours \u0669",
+        "every fr\u0130day",
+        "every wee\u212A",
+        "every day\u200bat 2pm",
+        "every day at 9am \ud83c",
+        "every month on the 99999999999-3",
+        "every month on the 1--3",
+        "every month on the ,",
+        "every day in january--march",
+        "every day in january-march-may",
+        "every month on 99999999999th friday",
+        "every month on weekday nearest the 99999999999th"
     ];
 
     private static readonly string[] Expressions =
@@ -73,6 +91,29 @@ public class BadInputTests
             Assert.DoesNotThrow(() => NCrontabConverter.Create().ToNCrontab(phrase, options), "NCrontab");
             Assert.DoesNotThrow(() => QuartzScheduleConverterFactory.Create().CreateTriggerBuilder(phrase, options), "Quartz");
         }
+    }
+
+    private static IEnumerable<TestCaseData> LongPhrases()
+    {
+        yield return new TestCaseData("every day" + new string(' ', 200_000) + "x").SetArgDisplayNames("spaces");
+        yield return new TestCaseData("every " + new string('9', 200_000) + " days").SetArgDisplayNames("digits");
+        yield return new TestCaseData("every " + string.Concat(Enumerable.Repeat("monday , ", 50_000)) + "x").SetArgDisplayNames("weekdays");
+        yield return new TestCaseData("every day at hours " + string.Concat(Enumerable.Repeat("1 , ", 50_000)) + "x").SetArgDisplayNames("hours");
+        yield return new TestCaseData("every month on the " + string.Concat(Enumerable.Repeat("1st and ", 50_000)) + "x").SetArgDisplayNames("days");
+        yield return new TestCaseData("every day at 9am" + string.Concat(Enumerable.Repeat(" and 5pm", 50_000)) + "x").SetArgDisplayNames("times");
+        yield return new TestCaseData("every day" + string.Concat(Enumerable.Repeat(" in january and", 50_000))).SetArgDisplayNames("months");
+        yield return new TestCaseData(string.Concat(Enumerable.Repeat("every ", 50_000))).SetArgDisplayNames("every");
+    }
+
+    [TestCaseSource(nameof(LongPhrases))]
+    public void VeryLongPhrase_IsRefusedQuickly(string phrase)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = UnixCronConverter.Create().ToCron(phrase);
+
+        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
+        Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(5)));
     }
 
     [Test]

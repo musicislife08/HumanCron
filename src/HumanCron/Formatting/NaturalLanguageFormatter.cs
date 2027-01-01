@@ -212,7 +212,7 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
         {
             parts.Add(spec.LastDayOffset.Value == 1
                 ? "on the day before last"
-                : $"on the {FormatOrdinal(spec.LastDayOffset.Value)} to last day");
+                : $"on the {FormatOrdinal(spec.LastDayOffset.Value + 1)} to last day");
         }
         // Last day: "on the last day"
         // Skip if already handled in monthly+single month block

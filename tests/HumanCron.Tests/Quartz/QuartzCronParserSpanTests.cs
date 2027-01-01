@@ -725,7 +725,7 @@ public class QuartzCronParserSpanTests
     [TestCase("0 0 0 L * ?", "last day of month")]
     [TestCase("0 0 12 L * ?", "last day at noon")]
     [TestCase("0 30 14 L * ?", "last day at 2:30pm")]
-    [TestCase("0 0 0 L-3 * ?", "3rd-to-last day")]
+    [TestCase("0 0 0 L-2 * ?", "3rd-to-last day")]
     [TestCase("0 0 0 L-1 * ?", "day before last")]
     [TestCase("0 0 0 LW * ?", "last weekday")]
     [TestCase("0 0 0 ? * 6L", "last Friday")]

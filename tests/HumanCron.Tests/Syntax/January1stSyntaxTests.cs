@@ -266,16 +266,8 @@ public class January1stSyntaxTests
         var result = _unixConverter.ToCron(input);
 
         // Assert
-        // Note: This may parse successfully but represents an impossible date
-        // The behavior depends on implementation - document actual behavior
-        if (result is ParseResult<string>.Success success)
-        {
-            Console.WriteLine($"February 30th parsed (may never trigger): {success.Value}");
-        }
-        else if (result is ParseResult<string>.Error error)
-        {
-            Assert.That(error.Message, Does.Contain("day").IgnoreCase);
-        }
+        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
+        Assert.That(((ParseResult<string>.Error)result).Message, Does.Contain("february 30"));
     }
 
     #endregion
@@ -283,7 +275,7 @@ public class January1stSyntaxTests
     #region Different Months with 30 vs 31 Days
 
     /// <summary>
-    /// Tests that months with different numbers of days handle day 31 appropriately
+    /// Day 31 works in months that have it and is refused in months that never do
     /// </summary>
     [TestCase("every month on the 31st in january", true, 1)] // 31 days
     [TestCase("every month on the 31st in february", false, 2)] // 28/29 days
@@ -297,28 +289,22 @@ public class January1stSyntaxTests
     [TestCase("every month on the 31st in october", true, 10)] // 31 days
     [TestCase("every month on the 31st in november", false, 11)] // 30 days
     [TestCase("every month on the 31st in december", true, 12)] // 31 days
-    public void Day31_InAllMonths_ParsesButMayNotTrigger(string input, bool monthHas31Days, int expectedMonth)
+    public void Day31_IsRefusedInMonthsThatNeverHaveIt(string input, bool monthHas31Days, int expectedMonth)
     {
         // Act
         var result = _unixConverter.ToCron(input);
 
         // Assert
-        if (result is ParseResult<string>.Success success)
+        if (!monthHas31Days)
         {
-            var cronParts = success.Value.Split(' ');
-            Assert.That(cronParts[2], Is.EqualTo("31"), "Day should be 31");
-            Assert.That(cronParts[3], Is.EqualTo(expectedMonth.ToString()), "Month mismatch");
+            Assert.That(result, Is.TypeOf<ParseResult<string>.Error>(), "A date that never occurs would never run");
+            return;
+        }
 
-            if (!monthHas31Days)
-            {
-                Console.WriteLine($"Warning: {input} will never trigger (month only has 30 or fewer days)");
-            }
-        }
-        else
-        {
-            // Some implementations may reject invalid day/month combinations
-            Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
-        }
+        Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
+        var cronParts = ((ParseResult<string>.Success)result).Value.Split(' ');
+        Assert.That(cronParts[2], Is.EqualTo("31"), "Day should be 31");
+        Assert.That(cronParts[3], Is.EqualTo(expectedMonth.ToString()), "Month mismatch");
     }
 
     #endregion

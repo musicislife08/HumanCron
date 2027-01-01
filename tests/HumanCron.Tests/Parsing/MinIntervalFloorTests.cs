@@ -141,4 +141,30 @@ public class MinIntervalFloorTests
         var error = (ParseResult<ScheduleSpec>.Error)result;
         Assert.That(error.Message, Does.Contain(expectedFloorPhrase));
     }
+
+    [TestCase("every 5 minutes on monday")]
+    [TestCase("every 5 minutes in january on weekdays")]
+    [TestCase("every 5 minutes at hours 9,12")]
+    [TestCase("every 5 minutes between 9am and 5pm")]
+    [TestCase("every 5 minutes on january 1st")]
+    [TestCase("every 30 seconds at minutes 0,30")]
+    public void Parse_ShortIntervalOnSomeDaysOrHours_IsBelowFloor(string phrase)
+    {
+        var options = new ScheduleParserOptions { MinInterval = TimeSpan.FromMinutes(15) };
+
+        var result = _parser.Parse(phrase, options);
+
+        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Error>());
+        Assert.That(((ParseResult<ScheduleSpec>.Error)result).Reason, Is.EqualTo(ParseErrorReason.BelowMinInterval));
+    }
+
+    [Test]
+    public void Parse_Relaxed_LeavesTheFloorToTheConverter()
+    {
+        var options = new ScheduleParserOptions { MinInterval = TimeSpan.FromMinutes(15), Mode = TranslationMode.Relaxed };
+
+        var result = _parser.Parse("every 5 minutes", options);
+
+        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
+    }
 }
