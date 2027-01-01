@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using HumanCron.Abstractions;
+using HumanCron.Utilities;
 
 namespace HumanCron.Formatting;
 
@@ -13,23 +14,6 @@ namespace HumanCron.Formatting;
 /// </summary>
 internal sealed class NaturalLanguageFormatter : IScheduleFormatter
 {
-    // Map month numbers to full names (always output full names, never abbreviations)
-    private static readonly Dictionary<int, string> MonthNumberToName = new()
-    {
-        [1] = "january",
-        [2] = "february",
-        [3] = "march",
-        [4] = "april",
-        [5] = "may",
-        [6] = "june",
-        [7] = "july",
-        [8] = "august",
-        [9] = "september",
-        [10] = "october",
-        [11] = "november",
-        [12] = "december"
-    };
-
     /// <summary>
     /// Formats a ScheduleSpec as natural language using verbose syntax
     /// </summary>
@@ -99,7 +83,7 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
                 // Don't use "every", start with "on the"
                 parts.Clear();
                 var dayName = spec.DayOfWeek.Value.ToString().ToLowerInvariant();
-                parts.Add($"on the {FormatOrdinal(spec.NthOccurrence.Value)} {dayName}");
+                parts.Add($"on the {PhraseText.Ordinal(spec.NthOccurrence.Value)} {dayName}");
                 // Will add month later
             }
             else if (spec.IsLastDayOfWeek && spec.DayOfWeek.HasValue)
@@ -212,7 +196,7 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
         {
             parts.Add(spec.LastDayOffset.Value == 1
                 ? "on the day before last"
-                : $"on the {FormatOrdinal(spec.LastDayOffset.Value + 1)} to last day");
+                : $"on the {PhraseText.Ordinal(spec.LastDayOffset.Value + 1)} to last day");
         }
         // Last day: "on the last day"
         // Skip if already handled in monthly+single month block
@@ -230,14 +214,14 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
         // Weekday nearest: "on the weekday nearest the 15th"
         else if (spec is { IsNearestWeekday: true, DayOfMonth: not null })
         {
-            parts.Add($"on the weekday nearest the {FormatOrdinal(spec.DayOfMonth.Value)}");
+            parts.Add($"on the weekday nearest the {PhraseText.Ordinal(spec.DayOfMonth.Value)}");
         }
         // Nth occurrence: "on the 3rd friday"
         // Skip if already handled in monthly+single month block
         else if (spec is { NthOccurrence: not null, DayOfWeek: not null } && !isMonthlyWithSingleMonth)
         {
             var dayName = spec.DayOfWeek.Value.ToString().ToLowerInvariant();
-            parts.Add($"on the {FormatOrdinal(spec.NthOccurrence.Value)} {dayName}");
+            parts.Add($"on the {PhraseText.Ordinal(spec.NthOccurrence.Value)} {dayName}");
         }
         // Day constraints using discriminated union pattern
         // Determines strategy, then formats - clear separation of concerns
@@ -264,8 +248,8 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
         }
         else if (spec is { HourStart: not null, HourEnd: not null })
         {
-            var startTime = FormatHour(spec.HourStart.Value);
-            var endTime = FormatHour(spec.HourEnd.Value);
+            var startTime = PhraseText.Hour(spec.HourStart.Value);
+            var endTime = PhraseText.Hour(spec.HourEnd.Value);
             parts.Add($"between hours {startTime} and {endTime}");
             hasHourListOrRange = true;
         }
@@ -335,14 +319,14 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
         string startStr, endStr, betweenPart;
         if (useOrdinals)
         {
-            startStr = FormatOrdinal(rangeStart);
-            endStr = FormatOrdinal(rangeEnd);
+            startStr = PhraseText.Ordinal(rangeStart);
+            endStr = PhraseText.Ordinal(rangeEnd);
             betweenPart = $"between the {startStr} and {endStr}";
         }
         else if (useHourFormat)
         {
-            startStr = FormatHour(rangeStart);
-            endStr = FormatHour(rangeEnd);
+            startStr = PhraseText.Hour(rangeStart);
+            endStr = PhraseText.Hour(rangeEnd);
             betweenPart = $"between {startStr} and {endStr}";
         }
         else
@@ -399,58 +383,11 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
         return monthSpec switch
         {
             MonthSpecifier.None => string.Empty,
-            MonthSpecifier.Single single => $"in {MonthNumberToName[single.Month]}",
-            MonthSpecifier.Range range => $"between {MonthNumberToName[range.Start]} and {MonthNumberToName[range.End]}",
-            MonthSpecifier.List list => $"in {CompactMonthList(list.Months)}",
+            MonthSpecifier.Single single => $"in {PhraseText.Month(single.Month)}",
+            MonthSpecifier.Range range => $"between {PhraseText.Month(range.Start)} and {PhraseText.Month(range.End)}",
+            MonthSpecifier.List list => $"in {PhraseText.MonthList(list.Months)}",
             _ => throw new InvalidOperationException($"Unknown month specifier type: {monthSpec.GetType().Name}")
         };
-    }
-
-    /// <summary>
-    /// Format month list with compact range notation: "january-march,july,october-december"
-    /// Uses ranges for 3+ consecutive months, individual names otherwise
-    /// </summary>
-    private static string CompactMonthList(IReadOnlyList<int> months)
-    {
-        if (months.Count == 0)
-        {
-            return "*";
-        }
-
-        List<string> parts = [];
-        var i = 0;
-
-        while (i < months.Count)
-        {
-            var start = months[i];
-            var end = start;
-
-            // Find consecutive sequence
-            while (i + 1 < months.Count && months[i + 1] == end + 1)
-            {
-                i++;
-                end = months[i];
-            }
-
-            // Use range notation for 3+ consecutive months, otherwise list individual month names
-            var sequenceLength = end - start + 1;
-            if (sequenceLength >= 3)
-            {
-                parts.Add($"{MonthNumberToName[start]}-{MonthNumberToName[end]}");
-            }
-            else
-            {
-                // Add individual month names (1 or 2 consecutive months)
-                for (var j = start; j <= end; j++)
-                {
-                    parts.Add(MonthNumberToName[j]);
-                }
-            }
-
-            i++;
-        }
-
-        return string.Join(",", parts);
     }
 
     private static string FormatTime(TimeOnly time)
@@ -458,39 +395,12 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
         // Format as 12-hour with am/pm for whole hours, 24-hour for fractional hours
         if (time.Minute == 0)
         {
-            return $"at {FormatHour(time.Hour)}";
+            return $"at {PhraseText.Hour(time.Hour)}";
         }
         else
         {
             return $"at {time:HH:mm}";
         }
-    }
-
-    /// <summary>
-    /// Format hour as 12-hour time with am/pm (e.g., "9am", "5pm", "12pm")
-    /// </summary>
-    private static string FormatHour(int hour)
-    {
-        if (hour == 0) return "12am";
-        if (hour < 12) return $"{hour}am";
-        if (hour == 12) return "12pm";
-        return $"{hour - 12}pm";
-    }
-
-    /// <summary>
-    /// Format a number as an ordinal (1st, 2nd, 3rd, 15th, 21st, etc.)
-    /// </summary>
-    private static string FormatOrdinal(int number)
-    {
-        // Special cases: 11th, 12th, 13th (not 11st, 12nd, 13rd)
-        return number switch
-        {
-            11 or 12 or 13 => $"{number}th",
-            _ when number % 10 == 1 => $"{number}st",
-            _ when number % 10 == 2 => $"{number}nd",
-            _ when number % 10 == 3 => $"{number}rd",
-            _ => $"{number}th"
-        };
     }
 
     /// <summary>
@@ -611,37 +521,21 @@ internal sealed class NaturalLanguageFormatter : IScheduleFormatter
                 $"on the {CompactList(days)}",
 
             DayFormatStrategy.OrdinalList(var days) =>
-                FormatOrdinalDayList(days),
+                $"on the {PhraseText.OrdinalList(days)}",
 
             DayFormatStrategy.CombinedMonthDay(var month, var day) =>
-                $"on {MonthNumberToName[month]} {FormatOrdinal(day)}",
+                $"on {PhraseText.Month(month)} {PhraseText.Ordinal(day)}",
 
             DayFormatStrategy.SingleOrdinal(var day) =>
-                $"on the {FormatOrdinal(day)}",
+                $"on the {PhraseText.Ordinal(day)}",
 
             DayFormatStrategy.DayRange(var start, var end) =>
-                $"between the {FormatOrdinal(start)} and {FormatOrdinal(end)}",
+                $"between the {PhraseText.Ordinal(start)} and {PhraseText.Ordinal(end)}",
 
             DayFormatStrategy.None => "",
 
             // Compiler error if we add a new case and forget to handle it!
             _ => throw new InvalidOperationException($"Unknown day format strategy: {strategy.GetType().Name}")
         };
-    }
-
-    /// <summary>
-    /// Format ordinal day list with proper conjunction handling
-    /// Examples: "on the 1st", "on the 1st and 15th", "on the 1st, 15th, 30th"
-    /// </summary>
-    private static string FormatOrdinalDayList(IReadOnlyList<int> days)
-    {
-        var ordinals = days.Select(FormatOrdinal).ToList();
-        string dayListStr = ordinals.Count switch
-        {
-            1 => ordinals[0],
-            2 => string.Join(" and ", ordinals),
-            _ => string.Join(", ", ordinals)
-        };
-        return $"on the {dayListStr}";
     }
 }
