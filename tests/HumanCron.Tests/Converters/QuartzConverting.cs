@@ -71,14 +71,32 @@ internal static class QuartzConverting
     }
 
     /// <summary>
+    /// The first run from the start of the trigger, whatever the time of the computer that runs the test. By itself, a
+    /// cron trigger that starts in the past leaves out every run until the real current time.
+    /// </summary>
+    public static DateTimeOffset? ComputeFirstRun(IOperableTrigger trigger) => trigger is ICronTrigger
+        ? trigger.GetFireTimeAfter(trigger.StartTimeUtc.AddSeconds(-1)) // A run at the start itself counts
+        : trigger.ComputeFirstFireTimeUtc(null);
+
+    /// <summary>
     /// The instants at which Quartz runs the trigger, in order
     /// </summary>
     public static IEnumerable<Instant> Runs(IOperableTrigger trigger)
     {
-        for (var next = trigger.ComputeFirstFireTimeUtc(null); next is { } run; next = trigger.NextFireTimeUtc)
+        for (var next = ComputeFirstRun(trigger); next is { } run; next = Next(run))
         {
             yield return Instant.FromDateTimeOffset(run);
+        }
+
+        DateTimeOffset? Next(DateTimeOffset run)
+        {
+            if (trigger is ICronTrigger)
+            {
+                return trigger.GetFireTimeAfter(run);
+            }
+
             trigger.Triggered(null);
+            return trigger.NextFireTimeUtc;
         }
     }
 

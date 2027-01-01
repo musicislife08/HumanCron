@@ -78,7 +78,7 @@ public class RelaxedQuartzPromiseTests
 
         var context = $"'{phrase}' in {zone}: {Text(relaxed.Value)}\n{string.Join('\n', relaxed.Warnings)}";
         var trigger = QuartzConverting.AcceptTrigger(phrase, zone, mode: TranslationMode.Relaxed);
-        if (trigger.ComputeFirstFireTimeUtc(null) is not { } first || first > QuartzConverting.Now.ToDateTimeOffset().AddYears(5))
+        if (QuartzConverting.ComputeFirstRun(trigger) is not { } first || first > QuartzConverting.Now.ToDateTimeOffset().AddYears(5))
         {
             yield return $"does not run within 5 years: {context}";
         }
@@ -132,7 +132,7 @@ public class RelaxedQuartzPromiseTests
     private static IReadOnlyList<DateOnly> RunDates(IOperableTrigger trigger)
     {
         List<DateOnly> dates = [];
-        for (var next = trigger.ComputeFirstFireTimeUtc(null); next is { } run && dates.Count < DatesToCompare;
+        for (var next = QuartzConverting.ComputeFirstRun(trigger); next is { } run && dates.Count < DatesToCompare;
              next = trigger.GetFireTimeAfter(new DateTimeOffset(run.UtcDateTime.Date.AddDays(1).AddTicks(-1), TimeSpan.Zero)))
         {
             dates.Add(DateOnly.FromDateTime(run.UtcDateTime));
