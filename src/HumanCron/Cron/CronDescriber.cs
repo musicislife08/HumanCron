@@ -45,10 +45,19 @@ internal static class CronDescriber
             ? new ParseResult<string>.Success(phrase)
             {
                 // The warning is about the days that the phrase names
-                Warnings = SkippedDateDetector.Detect(compiled, dialect) is { } skipped ? [skipped] : []
+                Warnings = FindSkippedDates(compiled, dialect) is { } skipped ? [skipped] : []
             }
             : null;
     }
+
+    /// <summary>
+    /// A range of dates simply ends with the month. But one that starts on February 29 has no run at all in most years.
+    /// </summary>
+    private static ParseWarning? FindSkippedDates(CronSchedule schedule, CronDialect dialect) =>
+        SkippedDateDetector.Detect(schedule, dialect) ??
+        (schedule.Day is DaysOfMonth range && DayRelaxer.MissesAYear(schedule)
+            ? SkippedDateDetector.Detect(schedule with { Day = new DaysOfMonth(new ValueList([range.Days.Values(1, 31)[0]])) }, dialect)
+            : null);
 
     private static CronSchedule? Compile(string phrase)
     {

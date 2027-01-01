@@ -171,10 +171,7 @@ internal sealed class CronDayReader(CronDialect dialect, CronSyntax syntax, Cron
         return numbers.Read(text, syntax.Weekdays) switch
         {
             ParseResult<CronFieldValues>.Success({ Values: AnyValue } read) => Accept(new CronDayChoice(new EveryDay(), read.IsOpen)),
-            ParseResult<CronFieldValues>.Success(var read) => Choose(new DaysOfWeek(ToWeekdays(read.Values))
-            {
-                IsRange = text.Contains('-') && !text.Contains(',') && !text.Contains('/')
-            }),
+            ParseResult<CronFieldValues>.Success(var read) => Choose(new DaysOfWeek(ToWeekdays(read.Values))),
             var result => PassOnChoice(result)
         };
     }

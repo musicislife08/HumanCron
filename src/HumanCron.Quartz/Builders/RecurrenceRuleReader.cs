@@ -1,6 +1,7 @@
 using HumanCron.Cron;
 using HumanCron.Cron.Days;
 using HumanCron.Models;
+using HumanCron.Models.Internal;
 using HumanCron.Parsing;
 using NodaTime;
 using System;
@@ -25,6 +26,8 @@ internal sealed class RecurrenceRuleReader(IReadOnlyDictionary<string, string> p
 
     private static readonly string[] KnownParts =
         ["FREQ", "INTERVAL", "WKST", "UNTIL", "COUNT", "BYMONTH", "BYMONTHDAY", "BYDAY", "BYHOUR", "BYMINUTE", "BYSECOND", "BYSETPOS"];
+
+    private static readonly ValueList Midnight = new([0]);
 
     private static readonly DayOfWeek[] MondayToFriday = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday];
 
@@ -53,7 +56,7 @@ internal sealed class RecurrenceRuleReader(IReadOnlyDictionary<string, string> p
 
     private ParseResult<QuartzRecurrence> Read()
     {
-        IntervalUnit? unit = parts.GetValueOrDefault("FREQ") switch
+        IntervalUnit? freq = parts.GetValueOrDefault("FREQ") switch
         {
             "DAILY" => IntervalUnit.Days,
             "WEEKLY" => IntervalUnit.Weeks,
@@ -61,7 +64,7 @@ internal sealed class RecurrenceRuleReader(IReadOnlyDictionary<string, string> p
             "YEARLY" => IntervalUnit.Years,
             _ => null
         };
-        if (unit is null)
+        if (freq is null)
         {
             return Refuse("it only knows rules that count days, weeks, months or years");
         }
@@ -71,14 +74,24 @@ internal sealed class RecurrenceRuleReader(IReadOnlyDictionary<string, string> p
             return Refuse("it ends after a number of runs, which no phrase can say");
         }
 
-        if (Numbers("INTERVAL", 1, int.MaxValue, 1) is not [var interval] || (parts.TryGetValue("WKST", out var firstDay) && !Weekdays.ContainsKey(firstDay)))
+        if (Numbers("INTERVAL", 1, int.MaxValue, 1) is not [var written] || (parts.TryGetValue("WKST", out var firstDay) && !Weekdays.ContainsKey(firstDay)))
         {
             return Refuse("its interval is not valid");
         }
 
-        if (!_namesStart)
+        var count = InLargestUnit(new ScheduleSpec { Interval = written, Unit = freq.Value });
+        var unit = count.Unit;
+
+        // Every 3 months from a start are always the same months, so the date of the start can be named. Weeks cannot: "every 7 days" has no day.
+        var isEven = start is not null && unit switch
         {
-            return Accept(interval, unit.Value, Times(0, 0, 0) with { Day = new EveryDay() }, namesDay: false);
+            IntervalUnit.Days or IntervalUnit.Years => count.Interval == 1,
+            IntervalUnit.Months => 12 % count.Interval == 0,
+            _ => false
+        };
+        if (!_namesStart && !isEven)
+        {
+            return Accept(count, new CronSchedule(Midnight, Midnight, Midnight, new AnyValue(), new EveryDay(), null), namesDay: false, namesStart: false);
         }
 
         if (start is null && (!parts.ContainsKey("BYHOUR") || !parts.ContainsKey("BYMINUTE") || !parts.ContainsKey("BYSECOND")))
@@ -105,33 +118,28 @@ internal sealed class RecurrenceRuleReader(IReadOnlyDictionary<string, string> p
             }
         }
 
-        var namesDay = parts.ContainsKey("BYMONTHDAY") || parts.ContainsKey("BYDAY") || parts.ContainsKey("BYSETPOS");
-        var day = namesDay ? ReadDay(unit.Value, hours.Count * minutes.Count * seconds.Count)
-            : unit != IntervalUnit.Years ? new EveryDay()
+        var choosesDay = parts.ContainsKey("BYMONTHDAY") || parts.ContainsKey("BYDAY") || parts.ContainsKey("BYSETPOS");
+        var takesDay = unit == IntervalUnit.Years || (unit == IntervalUnit.Months && isEven);
+        var day = choosesDay ? ReadDay(unit, hours.Count * minutes.Count * seconds.Count)
+            : !takesDay ? new EveryDay()
             : start is { } date ? new DaysOfMonth(new ValueList([date.Day])) : null;
         return day is null
             ? Refuse("it has no words for the days that it chooses")
             : Accept(
-                interval, unit.Value,
+                count,
                 new CronSchedule(new ValueList(seconds), new ValueList(minutes), new ValueList(hours), months is [0] ? new AnyValue() : new ValueList(months), day, year)
                     .RunBy(CronDialect.Quartz),
-                namesDay || unit == IntervalUnit.Years);
+                choosesDay || takesDay, namesStart: true);
     }
 
-    private ParseResult<QuartzRecurrence> Accept(int interval, IntervalUnit unit, CronSchedule fitting, bool namesDay)
-    {
-        // 14 days are 2 weeks and 24 months are 2 years, as long as no day is named
-        (interval, unit) = (unit, interval) switch
-        {
-            (IntervalUnit.Days, _) when interval % 7 == 0 && !namesDay => (interval / 7, IntervalUnit.Weeks),
-            (IntervalUnit.Months, _) when interval % 12 == 0 && !_namesStart => (interval / 12, IntervalUnit.Years),
-            _ => (interval, unit)
-        };
-        return new ParseResult<QuartzRecurrence>.Success(new QuartzRecurrence(interval, unit, fitting, namesDay, _namesStart));
-    }
+    /// <summary>
+    /// 14 days are 2 weeks and 24 months are 2 years, as long as the rule names no days
+    /// </summary>
+    private ScheduleSpec InLargestUnit(ScheduleSpec count) =>
+        parts.ContainsKey("BYDAY") || parts.ContainsKey("BYMONTHDAY") || (count.Unit == IntervalUnit.Months && _namesStart) ? count : IntervalUnits.InLargestUnit(count);
 
-    private static CronSchedule Times(int hour, int minute, int second) =>
-        new(new ValueList([second]), new ValueList([minute]), new ValueList([hour]), new AnyValue(), new EveryDay(), null);
+    private static ParseResult<QuartzRecurrence> Accept(ScheduleSpec count, CronSchedule fitting, bool namesDay, bool namesStart) =>
+        new ParseResult<QuartzRecurrence>.Success(new QuartzRecurrence(count.Interval, count.Unit, fitting, namesDay, namesStart));
 
     /// <summary>
     /// The days the rule names, or null when there are no words for them or the unit gives them another meaning
@@ -183,7 +191,7 @@ internal sealed class RecurrenceRuleReader(IReadOnlyDictionary<string, string> p
         var weekdays = names.Select(name => Weekdays[name]).Distinct().Order().ToList();
         return onDates switch
         {
-            EveryDay => new DaysOfWeek(weekdays) { IsRange = weekdays.SequenceEqual(MondayToFriday) },
+            EveryDay => new DaysOfWeek(weekdays),
             DaysOfMonth on => new WeekdaysOnDates(on, weekdays),
             _ => null
         };

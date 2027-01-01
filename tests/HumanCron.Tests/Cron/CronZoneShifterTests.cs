@@ -4,6 +4,7 @@ using HumanCron.Cron.Days;
 using HumanCron.Parsing;
 using HumanCron.Tests.Converters;
 using HumanCron.Tests.Engines;
+using HumanCron.Tests.Parsing;
 using NodaTime;
 
 namespace HumanCron.Tests.Cron;
@@ -152,7 +153,8 @@ public class CronZoneShifterTests
     [Test]
     public void WrappedRange_StaysAWrappedRangeWhenItMoves()
     {
-        var schedule = Compiling.Accept("every 4 days between the 26th and 4th in january at 11pm");
+        // Strict refuses such a range in a single month, but relaxed mode moves it
+        var schedule = CronScheduleBuilder.Build(PhraseParsing.Accept("every 4 days between the 26th and 4th in january at 11pm"));
 
         var shifted = CronZoneShifter.Shift(
             schedule, DateTimeZoneProviders.Tzdb[Phoenix], RunZone.OfServer(DateTimeZone.Utc), UnixConverting.Now, CronDialect.Unix);

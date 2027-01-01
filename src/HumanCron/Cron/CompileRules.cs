@@ -21,6 +21,13 @@ internal static class CompileRules
         ?? FindProblemInResult(spec, CronScheduleBuilder.Build(spec), target);
 
     /// <summary>
+    /// The same for relaxed mode, which runs a window that goes past midnight on single dates and says so
+    /// </summary>
+    public static bool RunsByDate(ScheduleSpec spec) =>
+        FindContradiction(spec, SuggestionTarget.Any) is null && IsEven(spec) && CronScheduleBuilder.Build(spec) is var schedule &&
+        (FindDateThatNeverOccurs(spec, schedule) ?? FindRunAfterClosingHour(spec, schedule, SuggestionTarget.Any)) is null;
+
+    /// <summary>
     /// The first problem that has nothing to do with how even the interval is, so that no scheduler can run it
     /// </summary>
     public static CompileRefusal? FindContradiction(ScheduleSpec spec, SuggestionTarget target) =>
@@ -263,10 +270,11 @@ internal static class CompileRules
     };
 
     /// <summary>
-    /// The first problem with the days and times themselves: dates that never occur, or runs after the closing hour
+    /// The first problem with the days and times themselves: dates that never occur, windows that cannot continue in the next day, month or hour, or
+    /// runs after the closing hour
     /// </summary>
     public static CompileRefusal? FindProblemInResult(ScheduleSpec spec, CronSchedule schedule, SuggestionTarget target) =>
-        FindDateThatNeverOccurs(spec, schedule) ?? FindRunAfterClosingHour(spec, schedule, target);
+        FindDateThatNeverOccurs(spec, schedule) ?? WrappedWindow.Find(spec, schedule, target.Name) ?? FindRunAfterClosingHour(spec, schedule, target);
 
     private static CompileRefusal? FindDateThatNeverOccurs(ScheduleSpec spec, CronSchedule schedule)
     {

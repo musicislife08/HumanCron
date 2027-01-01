@@ -241,7 +241,7 @@ internal static class QuartzRelaxer
         string?[] problems =
         [
             .. changed.Problems, readsBoth ? ClauseRelaxer.DescribeWeekdayInRange(asked, recurrence.Fitting, dialect) : null,
-            window.Problem, unusable, missing?.Problem
+            window.Problem, WrappedWindow.DescribeProblem(changed.Spec, recurrence.Fitting, dialect.Name), unusable, missing?.Problem
         ];
         return new QuartzRelaxedPlan(
             QuartzPlanner.PlanRecurrence(recurrence, firstRun, now, asked.TimeZone),

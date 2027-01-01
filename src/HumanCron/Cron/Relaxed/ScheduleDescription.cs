@@ -50,7 +50,13 @@ internal static class ScheduleDescription
         var monthNames = MonthNames(months);
         var inMonths = months.Count == 12 ? "" : $" in {monthNames}";
         var ofMonths = months.Count == 12 ? "the month" : monthNames;
-        var onlyOn = unit == IntervalUnit.Days && schedule.Day is DaysOfWeek weekdays ? $", but only on {Weekdays(weekdays.Days)}" : "";
+        var onlyOn = unit != IntervalUnit.Days ? "" : schedule.Day switch
+        {
+            EveryDay => "",
+            DaysOfWeek weekdays => $", but only on {Weekdays(weekdays.Days)}",
+            WeekdaysOnDates both => $", but only on each {Weekdays(both.Weekdays)} that falls on the {DateRange(schedule, both.Dates)} of the month",
+            _ => $", but only on {NamedDay(schedule)} of the month"
+        };
         var days = schedule.Day switch
         {
             _ when !namesDay || unit == IntervalUnit.Days => every + inMonths,
@@ -60,7 +66,7 @@ internal static class ScheduleDescription
             _ => $"{every} on {NamedDay(schedule)} of {ofMonths}"
         };
 
-        return Combine(days + InYear(schedule), onlyOn + WhereDatesExist(schedule), schedule, namesMidnight);
+        return Combine(days + InYear(schedule), onlyOn + WhereDatesExist(schedule), schedule, namesMidnight, canPassMidnight: false);
     }
 
     /// <summary>
@@ -73,9 +79,10 @@ internal static class ScheduleDescription
     /// <param name="end">What goes last, so that the time stays next to the days</param>
     /// <param name="schedule">The times</param>
     /// <param name="namesMidnight">Whether to name the time when it only runs at midnight</param>
-    private static string Combine(string days, string end, CronSchedule schedule, bool namesMidnight)
+    /// <param name="canPassMidnight">Whether the next day runs too, so that a night can be one window: 10pm to 6am</param>
+    private static string Combine(string days, string end, CronSchedule schedule, bool namesMidnight, bool canPassMidnight = true)
     {
-        var times = Times(schedule);
+        var times = Times(schedule, canPassMidnight);
         if (times.StartsWith("at ", StringComparison.Ordinal) && !RunsSeveralTimesAnHour(schedule) && schedule.Hours.Values(0, 23).Count < 24)
         {
             return (times == "at 12am" && !namesMidnight ? days : $"{days} {times}") + end;
@@ -249,9 +256,9 @@ internal static class ScheduleDescription
     private static string OnlyWhereItOccurs(CronSchedule schedule) =>
         LacksDays(schedule) && (schedule.Day is not DaysOfMonth dates || Dates(schedule, dates).Count == 1) ? " that has one" : "";
 
-    private static string Times(CronSchedule schedule)
+    private static string Times(CronSchedule schedule, bool canPassMidnight = true)
     {
-        var hours = Hours(schedule);
+        var hours = canPassMidnight ? Hours(schedule) : schedule.Hours.Values(0, 23);
         var minutes = schedule.Minutes.Values(0, 59);
         var seconds = schedule.Seconds.Values(0, 59);
         var allDay = hours.Count == 24;
@@ -270,6 +277,8 @@ internal static class ScheduleDescription
                 { } distance when hours.Count > 1 && isOnTheHour && hours[0] == 0 && hours.Count * distance == 24 => $"every {distance} hours",
                 1 when hours.Count > LongestTimeList => $"every hour {fromTo}",
                 { } distance when hours.Count > LongestTimeList => $"every {distance} hours {fromTo}",
+                null when hours.Count > LongestTimeList && InARow(hours) is var rows && rows.All(row => row.Count > 1) =>
+                    $"every hour {PhraseText.JoinWithAnd(rows.Select(row => FromTo(row, minutes, seconds)).ToList())}",
                 _ => $"at {PhraseText.JoinWithAnd(hours.Select(hour => PhraseText.Time(new TimeOnly(hour, minutes[0], seconds[0]))).ToList())}"
             };
         }
@@ -291,10 +300,12 @@ internal static class ScheduleDescription
             return namesMinutes ? $"{text} of every hour" : text;
         }
 
-        var spans = InARow(hours).Select(row =>
-            $"from {PhraseText.Time(new TimeOnly(row[0], minutes[0], seconds[0]))} to {PhraseText.Time(new TimeOnly(row[^1], minutes[^1], seconds[^1]))}");
+        var spans = InARow(hours).Select(row => FromTo(row, minutes, seconds));
         return $"{text}{(namesMinutes ? " of every hour" : "")} {PhraseText.JoinWithAnd(spans.ToList())}";
     }
+
+    private static string FromTo(IReadOnlyList<int> hours, IReadOnlyList<int> minutes, IReadOnlyList<int> seconds) =>
+        $"from {PhraseText.Time(new TimeOnly(hours[0], minutes[0], seconds[0]))} to {PhraseText.Time(new TimeOnly(hours[^1], minutes[^1], seconds[^1]))}";
 
     /// <summary>
     /// 9, 10 and 17 are two rows: 9 to 10, and 17

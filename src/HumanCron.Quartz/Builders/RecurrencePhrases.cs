@@ -1,7 +1,10 @@
 using HumanCron.Cron;
+using HumanCron.Cron.Days;
 using HumanCron.Cron.Relaxed;
 using HumanCron.Formatting;
 using HumanCron.Models.Internal;
+using NodaTime;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
@@ -13,6 +16,8 @@ namespace HumanCron.Quartz;
 /// </summary>
 internal static class RecurrencePhrases
 {
+    private const int ShortestMonth = 28;
+
     /// <summary>
     /// A phrase that Quartz would turn into the same count with the same days and times, or null when there is none
     /// </summary>
@@ -26,9 +31,38 @@ internal static class RecurrencePhrases
     /// <summary>
     /// The same in plain words, for messages
     /// </summary>
-    public static string Explain(QuartzRecurrence recurrence) => recurrence.NamesStart
-        ? ScheduleDescription.DescribeEvery(recurrence.Fitting, recurrence.Interval, recurrence.Unit, recurrence.NamesDay, namesMidnight: true)
-        : ScheduleDescription.Every(recurrence.Interval, recurrence.Unit);
+    /// <param name="recurrence">The schedule</param>
+    /// <param name="firstRun">Its first run, which has the day and the time that the schedule leaves open. Null when that is not known.</param>
+    public static string Explain(QuartzRecurrence recurrence, LocalDateTime? firstRun)
+    {
+        if (firstRun is not { } first)
+        {
+            return recurrence.NamesStart ? Describe(recurrence, recurrence.Fitting, recurrence.NamesDay) : ScheduleDescription.Every(recurrence.Interval, recurrence.Unit);
+        }
+
+        var fitting = recurrence.NamesStart ? recurrence.Fitting : recurrence.Fitting with
+        {
+            Hours = new ValueList([first.Hour]), Minutes = new ValueList([first.Minute]), Seconds = new ValueList([first.Second])
+        };
+        if (recurrence.NamesDay || recurrence.Unit == IntervalUnit.Days)
+        {
+            return Describe(recurrence, fitting, recurrence.NamesDay);
+        }
+
+        return recurrence.Unit switch
+        {
+            IntervalUnit.Weeks => Describe(recurrence, fitting with { Day = new DaysOfWeek([(DayOfWeek)((int)first.DayOfWeek % 7)]) }, namesDay: true),
+            // Shorter months use their last day instead, so the 31st would not be true
+            _ when first.Day > ShortestMonth => Describe(recurrence, fitting, namesDay: false),
+            IntervalUnit.Years => Describe(recurrence, fitting with { Day = On(first.Day), Months = new ValueList([first.Month]) }, namesDay: true),
+            _ => Describe(recurrence, fitting with { Day = On(first.Day) }, namesDay: true)
+        };
+    }
+
+    private static string Describe(QuartzRecurrence recurrence, CronSchedule fitting, bool namesDay) =>
+        ScheduleDescription.DescribeEvery(fitting, recurrence.Interval, recurrence.Unit, namesDay, namesMidnight: true);
+
+    private static DaysOfMonth On(int day) => new(new ValueList([day]));
 
     /// <summary>
     /// "every 7 days" counts from its start, but "every week" is every Sunday. Cron also has the first of every year, but not "every 12 months" from a start.
@@ -47,7 +81,13 @@ internal static class RecurrencePhrases
             return false;
         }
 
-        var read = QuartzRecurrence.Create(IntervalUnits.InLargestUnit(spec));
+        var largest = IntervalUnits.InLargestUnit(spec);
+        if (QuartzPlanner.IsTooLong(largest))
+        {
+            return false;
+        }
+
+        var read = QuartzRecurrence.Create(largest);
         return read.Interval == recurrence.Interval && read.Unit == recurrence.Unit && read.NamesDay == recurrence.NamesDay &&
                read.NamesStart == recurrence.NamesStart && (!read.NamesStart || read.Fitting.HasSameFireTimes(recurrence.Fitting)) &&
                QuartzRecurrenceBuilder.FindProblem(spec, read) is null && CompileRules.FindProblemInResult(spec, read.Fitting, SuggestionTarget.Any) is null;

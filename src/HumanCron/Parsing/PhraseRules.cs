@@ -273,7 +273,7 @@ internal static class PhraseRules
     /// <summary>
     /// Whether the schedule can run later than the first moment of an hour
     /// </summary>
-    private static bool RunsInsideTheHour(ScheduleSpec spec) => spec switch
+    public static bool RunsInsideTheHour(ScheduleSpec spec) => spec switch
     {
         { Unit: IntervalUnit.Seconds } when spec.Interval % 60 != 0 => true,
         { MinuteList: { } minutes } => minutes.Any(minute => minute > 0),

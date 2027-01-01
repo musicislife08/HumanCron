@@ -1,5 +1,5 @@
+using HumanCron.Cron.Days;
 using HumanCron.Cron.Relaxed;
-using HumanCron.Models;
 using HumanCron.Models.Internal;
 using System.Linq;
 
@@ -29,17 +29,28 @@ internal static class ScheduleRelaxer
         var schedule = window.Schedule with { Day = day.Rule };
         var namesMidnight = spec.TimeOfDay is not null;
 
-        if (CronScheduleCompiler.Compile(spec) is ParseResult<CronSchedule>.Success(var exact) && schedule.HasSameFireTimes(exact))
+        var wrapped = WrappedWindow.DescribeProblem(draft.Spec, schedule, dialect.Name);
+        var simplified = IntervalUnits.Simplify(spec);
+        if (CompileRules.RunsByDate(simplified) && schedule.HasSameFireTimes(CronScheduleBuilder.Build(simplified)))
         {
-            return new RelaxedSchedule(schedule, [], namesMidnight);
+            return wrapped is null
+                ? new RelaxedSchedule(schedule, [], namesMidnight)
+                : new RelaxedSchedule(WithoutMissingDates(schedule), [wrapped], namesMidnight);
         }
 
         var years = withoutYear.Problems.Count;
         string?[] problems =
         [
-            .. draft.Problems.Take(years), ClauseRelaxer.DescribeWeekdayInRange(spec, schedule, dialect), .. draft.Problems.Skip(years), window.Problem, day.Problem
+            .. draft.Problems.Take(years), ClauseRelaxer.DescribeWeekdayInRange(spec, schedule, dialect), .. draft.Problems.Skip(years), window.Problem, wrapped, day.Problem
         ];
 
         return new RelaxedSchedule(schedule, problems.OfType<string>().ToList(), namesMidnight);
     }
+
+    /// <summary>
+    /// Between the 25th and 5th in February has no 30th and 31st
+    /// </summary>
+    private static CronSchedule WithoutMissingDates(CronSchedule schedule) => schedule.Day is DaysOfMonth { IsWrappedRange: true } range
+        ? schedule with { Day = range with { Days = new ValueList(schedule.SampleDates().Select(date => date.Day).Distinct().Order().ToList()) } }
+        : schedule;
 }

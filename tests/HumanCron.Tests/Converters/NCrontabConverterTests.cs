@@ -316,7 +316,7 @@ public class NCrontabConverterTests
     [TestCase("0 0-59 * * * *", "every minute")]  // Full minute range
     [TestCase("0 0 0-23 * * *", "every day between hours 12am and 11pm")]  // Full hour range
     [TestCase("0 0 0 * * 0-6", "every sunday-saturday at 12am")]  // Full day-of-week range
-    [TestCase("0 0 9 * * 1,2,3,4,5", "every monday,tuesday,wednesday,thursday,friday at 9am")]  // All weekdays as list
+    [TestCase("0 0 9 * * 1,2,3,4,5", "every weekday at 9am")]  // All weekdays as list
     [TestCase("*/30 * * * * *", "every 30 seconds")]  // Seconds in even steps
     [TestCase("0 0,30 * * * *", "every hour at minutes 0,30")]  // Multiple minutes
     public void ToNaturalLanguage_RangeAndListCombinations_ParsesCorrectly(string cronExpression, string expectedNatural)

@@ -96,6 +96,23 @@ in other ways.
 Cron's own step stays available through the range wording, which states the restart:
 `every 2 days between the 1st and 31st of each month`.
 
+### Windows that wrap
+
+`between 10pm and 6am` goes past midnight, `between the 25th and 5th` past the end of a month, and `between minutes 45 and 15` past the end of an
+hour. Schedulers have only the hours of one date: `every monday between 10pm and 6am` runs early on Monday and again late on Monday, never on Tuesday. So
+such a window is exact only when the next larger unit is unrestricted:
+
+| Window | Needs |
+| --- | --- |
+| hours | every day of every month and year |
+| dates | every month of every year |
+| minutes | every hour of every day |
+
+An interval that skips days, weeks, months or years counts as a restriction. A window that has no run after the wrap is exact too.
+
+Otherwise strict refuses on every target and in every Quartz form, says what would run, and suggests the list (`every monday at hours 0-6,22,23`), which does not
+sound like one night. Relaxed runs the hours of each date, with a warning that says so. Cron to text uses the list.
+
 ### Strict and relaxed
 
 The caller picks a `TranslationMode` in `ScheduleParserOptions`. `Strict` is the default. This document
@@ -198,6 +215,8 @@ README examples show how to read warnings.
 - The text states what the cron really does: `*/45 * * * *` becomes
   `every hour at minutes 0,45`, and `0 0 */10 * *` becomes
   `every month on the 1st, 11th, 21st, 31st`.
+- Prefer the wording from which a reader guesses the right number of runs: `0 9 1-15 */3 *` is `every day between the 1st and 15th at 9am in
+  january,april,july,october`, not `every 3 months between the 1st and 15th`.
 - Steps with many values use the range wording instead of a list: `0 0 */2 * *` becomes
   `every 2 days between the 1st and 31st of each month`.
 - Accept an optional time zone for the reader. Without one, the text states the server's time. With

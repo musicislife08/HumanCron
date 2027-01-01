@@ -409,7 +409,7 @@ public class ScheduleRelaxerTests
     [TestCase("every 30 minutes between 10pm and 6am", "every 30 minutes from 10pm to 5:30am")]
     [TestCase("every 30 minutes between 10pm and 6am on monday", "every 30 minutes from 12am to 5:30am and from 10pm to 11:30pm, every Monday")]
     public void WindowAcrossMidnight_IsDescribedAsItRuns(string phrase, string runs) =>
-        Assert.That(Relaxing.Messages(phrase, CronDialect.Unix).Single(), Does.EndWith($" This runs {runs}."));
+        Assert.That(Relaxing.Messages(phrase, CronDialect.Unix), Is.Not.Empty.And.All.EndsWith($" This runs {runs}."));
 
     [Test]
     public void ExactMessage() => Assert.That(

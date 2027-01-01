@@ -58,7 +58,7 @@ internal sealed record CronSchedule(
 
         // The days only depend on how long a month is and on which weekday it starts, so at most 28 months differ
         Dictionary<(int Length, DayOfWeek First), IReadOnlyList<int>> known = [];
-        for (var year = Math.Max(firstYear, Year ?? firstYear); year <= Math.Min(lastYear, Year ?? lastYear); year++)
+        for (var year = Math.Max(firstYear, Year ?? firstYear); year <= Math.Min(Math.Min(lastYear, Year ?? lastYear), DateOnly.MaxValue.Year); year++)
         {
             foreach (var month in months)
             {

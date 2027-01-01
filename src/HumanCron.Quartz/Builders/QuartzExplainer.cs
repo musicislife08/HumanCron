@@ -37,6 +37,11 @@ internal sealed class QuartzExplainer(IClock clock)
     /// <summary>Clocks change on other dates each year, and the calendar repeats after 28 years</summary>
     private const int YearsOfClockChanges = 28;
 
+    /// <summary>Time zones have no reliable rules before this year</summary>
+    private const int FirstYear = 1900;
+
+    private int LastPlannedYear => clock.GetCurrentInstant().InUtc().Year + FittingTimes.YearsAhead;
+
     private readonly CronExplainer _cron = new(CronDialect.Quartz, clock);
 
     /// <param name="trigger">The trigger</param>
@@ -44,9 +49,12 @@ internal sealed class QuartzExplainer(IClock clock)
     public ParseResult<string> Explain(ITrigger trigger, DateTimeZone? reader)
     {
         var result = ExplainSchedule(trigger, reader, hasStart: true);
+
+        // Nothing is planned that far ahead, so an end there is none
+        var hasEnd = trigger.EndTimeUtc?.Year <= LastPlannedYear;
         string?[] limits =
         [
-            trigger.EndTimeUtc is { } end ? $"ends on {MomentText.Write(Instant.FromDateTimeOffset(end), reader ?? ZoneOf(trigger) ?? DateTimeZone.Utc)}" : null,
+            hasEnd && trigger.EndTimeUtc is { } end ? $"ends on {MomentText.Write(Instant.FromDateTimeOffset(end), reader ?? ZoneOf(trigger) ?? DateTimeZone.Utc)}" : null,
             trigger.CalendarName is { } calendar ? $"leaves out the times in the calendar \"{calendar}\"" : null
         ];
 
@@ -73,6 +81,13 @@ internal sealed class QuartzExplainer(IClock clock)
         {
             return Refuse(
                 $"HumanCron can only describe cron triggers, recurrence rules and calendar intervals, and this is another kind of trigger: {trigger.GetType().Name}.");
+        }
+
+        if (trigger is not ICronTrigger && (trigger.StartTimeUtc.Year < FirstYear || trigger.StartTimeUtc.Year > LastPlannedYear))
+        {
+            return Refuse(
+                $"This trigger starts on {MomentText.Write(Instant.FromDateTimeOffset(trigger.StartTimeUtc), reader ?? zone)}. HumanCron only describes counts that start " +
+                $"between {FirstYear} and {LastPlannedYear}.");
         }
 
         return trigger switch
@@ -114,7 +129,7 @@ internal sealed class QuartzExplainer(IClock clock)
     {
         var result = _cron.Explain(schedule, RunZone.Of(zone), reader ?? zone);
         var now = clock.GetCurrentInstant();
-        var start = Instant.FromDateTimeOffset(trigger.StartTimeUtc);
+        var start = StartOf(trigger);
         if (!hasStart || start <= now || result is not ParseResult<string>.Success success ||
             FittingTimes.FindNext(schedule, now.InZone(zone)) is not { } next || next.InZoneLeniently(zone).ToInstant() >= start)
         {
@@ -126,7 +141,7 @@ internal sealed class QuartzExplainer(IClock clock)
 
     private ParseResult<string> ExplainRule(string rule, ITrigger trigger, DateTimeZone zone, DateTimeZone? reader, bool hasStart)
     {
-        var start = Instant.FromDateTimeOffset(trigger.StartTimeUtc).InZone(zone).LocalDateTime;
+        var start = StartOf(trigger).InZone(zone).LocalDateTime;
         var result = RecurrenceRuleReader.Read(rule, hasStart ? start : null, zone);
         if (result is not ParseResult<QuartzRecurrence>.Success(var recurrence))
         {
@@ -157,10 +172,12 @@ internal sealed class QuartzExplainer(IClock clock)
         var runs = RunsOf(trigger).Take(ComparedRuns).ToList();
         if (runs.Count == 0)
         {
-            return Refuse("This never runs, because no day fits before it ends.");
+            return Refuse(recurrence.Fitting.Year is null
+                ? "This never runs, because the days it chooses are never in the time it counts."
+                : "This never runs, because no day fits before it ends.");
         }
 
-        if (!HasRuns(recurrence, runs, ClockOf(trigger)!))
+        if (!HasRuns(recurrence, runs, ClockOf(trigger)!) || !CountsLikeInUtc(recurrence, trigger, zone))
         {
             return RefuseCount(trigger, zone, recurrence);
         }
@@ -179,15 +196,15 @@ internal sealed class QuartzExplainer(IClock clock)
                 RecurrencePhrases.Find(counted) is null)
             {
                 return Refuse(
-                    $"No HumanCron phrase says exactly when this runs in the time of {reader.Id}. In the time of {zone.Id}, it runs {RecurrencePhrases.Explain(recurrence)}.{nextRun}");
+                    $"No HumanCron phrase says exactly when this runs in the time of {reader.Id}. In the time of {zone.Id}, it runs {RecurrencePhrases.Explain(recurrence, hasStart ? runs[0] : null)}.{nextRun}");
             }
 
             (forReader, timed, first) = (counted, moved, movedRuns[0]);
         }
 
-        if (RecurrencePhrases.Find(forReader) is not { } phrase)
+        if (recurrence.RunsOnce(runs[0].Date) || RecurrencePhrases.Find(forReader) is not { } phrase)
         {
-            return Refuse($"No HumanCron phrase says exactly this schedule. It runs {RecurrencePhrases.Explain(recurrence)}.{nextRun}");
+            return Refuse($"No HumanCron phrase says exactly this schedule. It runs {RecurrencePhrases.Explain(recurrence, hasStart ? runs[0] : null)}.{nextRun}");
         }
 
         var textZone = reader ?? zone;
@@ -238,7 +255,7 @@ internal sealed class QuartzExplainer(IClock clock)
         }
 
         // An even interval from a start always has the same times or days: every 6 hours from 2pm is 2am, 8am, 2pm and 8pm
-        var start = Instant.FromDateTimeOffset(trigger.StartTimeUtc).InZone(zone);
+        var start = StartOf(trigger).InZone(zone);
         var schedule = Repeat(spec, start.LocalDateTime);
         var runsAlike = spec.Unit < IntervalUnit.Days ? KeepsTimes(spec, start) : RunsLike(trigger, schedule);
         return runsAlike
@@ -263,11 +280,11 @@ internal sealed class QuartzExplainer(IClock clock)
         }
 
         // A start that is still to come can be said, if the phrase leads to the same one
-        var start = Instant.FromDateTimeOffset(trigger.StartTimeUtc);
+        var start = StartOf(trigger);
         var now = clock.GetCurrentInstant().InZone(textZone);
         var timed = spec with { TimeZone = textZone, TimeOfDay = start.InZone(textZone).TimeOfDay.ToTimeOnly() };
         var saysStart = timed.TimeOfDay is { Second: 0 } && start > now.ToInstant() &&
-                        QuartzPlanner.PlanInterval(timed, now, DateTimeZone.Utc).Value.StartAt == trigger.StartTimeUtc;
+                        QuartzPlanner.PlanInterval(timed, now, DateTimeZone.Utc).Value.StartAt == start.ToDateTimeOffset();
 
         return WarnAboutCount(new ParseResult<string>.Success(saysStart ? NaturalLanguageFormatter.Format(timed) : phrase), trigger, textZone);
     }
@@ -311,6 +328,34 @@ internal sealed class QuartzExplainer(IClock clock)
         var offsets = start.Zone.GetZoneIntervals(start.ToInstant(), start.ToInstant() + Duration.FromDays(366 * YearsOfClockChanges))
             .Select(interval => interval.WallOffset.Seconds).Distinct().ToList();
         return offsets.TrueForAll(offset => (offset - offsets[0]) % length == 0);
+    }
+
+    /// <summary>
+    /// The start in whole seconds. A trigger that starts "now" also has a part of a second, and some of its runs have it too.
+    /// </summary>
+    private static Instant StartOf(ITrigger trigger) => Instant.FromUnixTimeSeconds(trigger.StartTimeUtc.ToUnixTimeSeconds());
+
+    /// <summary>
+    /// Runs are only compared until <see cref="LastYearOfRightClocks"/> in zones with summer time, which can be a single one of every 10 years. The
+    /// same count in UTC shows the dates after that. A limit to one year needs no such look ahead.
+    /// </summary>
+    private static bool CountsLikeInUtc(QuartzRecurrence recurrence, ITrigger trigger, DateTimeZone zone)
+    {
+        if (recurrence.Fitting.Year is not null || !ClockOf(trigger)!.SupportsDaylightSavingTime)
+        {
+            return true;
+        }
+
+        var builder = trigger.GetTriggerBuilder().EndAt(null).StartAt(StartOf(trigger).InZone(zone).LocalDateTime.InUtc().ToDateTimeOffset());
+        builder = trigger switch
+        {
+            IRecurrenceTrigger { RecurrenceRule: { } rule } => builder.WithSchedule(RecurrenceScheduleBuilder.Create(rule).InTimeZone(TimeZoneInfo.Utc)),
+            ICalendarIntervalTrigger interval => builder.WithSchedule(
+                CalendarIntervalScheduleBuilder.Create().WithInterval(interval.RepeatInterval, interval.RepeatIntervalUnit).InTimeZone(TimeZoneInfo.Utc)),
+            _ => throw new InvalidOperationException($"{trigger.GetType().Name} does not count.")
+        };
+        var runs = RunsOf(builder.Build()).Take(ComparedRuns).ToList();
+        return runs.Count > 0 && HasRuns(recurrence, runs, TimeZoneInfo.Utc);
     }
 
     private static bool RunsLike(ITrigger trigger, CronSchedule schedule)
@@ -360,7 +405,7 @@ internal sealed class QuartzExplainer(IClock clock)
         int? lastYear = null;
         for (var next = NextRun(trigger, trigger.StartTimeUtc.AddSeconds(-1)); next is { } run; next = NextRun(trigger, run))
         {
-            var local = LocalDateTime.FromDateTime(TimeZoneInfo.ConvertTime(run, clock).DateTime);
+            var local = LocalDateTime.FromDateTime(TimeZoneInfo.ConvertTime(run, clock).DateTime).With(TimeAdjusters.TruncateToSecond);
             lastYear ??= LastComparedYear(local, clock);
             if (local.Year > lastYear)
             {

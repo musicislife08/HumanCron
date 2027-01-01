@@ -25,7 +25,7 @@ internal static class PhraseCandidates
     public static IEnumerable<ScheduleSpec> Of(CronSchedule schedule)
     {
         var start = new ScheduleSpec { Interval = 1, Unit = IntervalUnit.Days, TimeZone = DateTimeZone.Utc, Year = schedule.Year };
-        return from time in WithShortInterval(start, schedule).Concat(WithTimes(start, schedule))
+        return from time in WithShortInterval(start, schedule).Concat(WithTimes(start, schedule)).SelectMany(spec => OrWithLists(spec, schedule))
             from day in WithDays(time, schedule)
             from month in WithMonths(day, schedule)
             select WithoutMidnight(month);
@@ -42,7 +42,7 @@ internal static class PhraseCandidates
     public static IEnumerable<ScheduleSpec> Counting(CronSchedule schedule, int interval, IntervalUnit unit, bool namesDay, bool namesTime)
     {
         var start = new ScheduleSpec { Interval = 1, Unit = IntervalUnit.Days, TimeZone = DateTimeZone.Utc, Year = schedule.Year };
-        return from time in namesTime ? WithTimes(start, schedule) : [start]
+        return from time in namesTime ? WithTimes(start, schedule).SelectMany(spec => OrWithLists(spec, schedule)) : [start]
             from day in namesDay ? WithDays(time, schedule) : [time]
             where day.DayStep is null
             from month in ChooseMonths(day, schedule)
@@ -117,8 +117,25 @@ internal static class PhraseCandidates
         }
 
         var spec = WithMinutes(WithHours(start, schedule.Hours), schedule.Minutes);
-        spec = spec is { HourList: null, HourStart: null } ? spec with { HourStart = 0, HourEnd = HoursPerDay - 1 } : spec;
-        yield return schedule.Minutes.Values(0, MinutesPerHour - 1).Count == MinutesPerHour ? spec with { MinuteStart = 0, MinuteEnd = MinutesPerHour - 1 } : spec;
+        spec = spec is { HourList: null, HourStart: null } ? spec with { HourList = schedule.Hours.Values(0, HoursPerDay - 1) } : spec;
+        var minutes = schedule.Minutes.Values(0, MinutesPerHour - 1);
+        yield return minutes.Count == MinutesPerHour ? spec with { MinuteStart = null, MinuteEnd = null, MinuteList = minutes } : spec;
+    }
+
+    /// <summary>
+    /// A window that continues in the next day or hour is not true for every schedule. Then its hours or minutes are listed.
+    /// </summary>
+    private static IEnumerable<ScheduleSpec> OrWithLists(ScheduleSpec spec, CronSchedule schedule)
+    {
+        yield return spec;
+        if (spec.HourStart > spec.HourEnd || spec.MinuteStart > spec.MinuteEnd)
+        {
+            yield return spec with
+            {
+                HourStart = null, HourEnd = null, HourList = spec.HourStart is null ? spec.HourList : schedule.Hours.Values(0, HoursPerDay - 1),
+                MinuteStart = null, MinuteEnd = null, MinuteList = spec.MinuteStart is null ? spec.MinuteList : schedule.Minutes.Values(0, MinutesPerHour - 1)
+            };
+        }
     }
 
     private static ScheduleSpec WithHours(ScheduleSpec spec, CronField field)
@@ -176,8 +193,8 @@ internal static class PhraseCandidates
     {
         [var single] => spec with { DayOfWeek = single },
         [DayOfWeek.Sunday, DayOfWeek.Saturday] => spec with { DayPattern = DayPattern.Weekends },
-        [DayOfWeek.Monday, .., DayOfWeek.Friday] when weekdays is { IsRange: true, Days.Count: 5 } => spec with { DayPattern = DayPattern.Weekdays },
-        var days when weekdays.IsRange && days.FirstOrDefault(day => !days.Contains(Before(day))) is var first =>
+        [DayOfWeek.Monday, .., DayOfWeek.Friday] and { Count: 5 } => spec with { DayPattern = DayPattern.Weekdays },
+        { Count: > 2 } days when days.Count(day => !days.Contains(Before(day))) <= 1 && days.FirstOrDefault(day => !days.Contains(Before(day))) is var first =>
             spec with { DayOfWeekStart = first, DayOfWeekEnd = (DayOfWeek)(((int)first + days.Count - 1) % 7) },
         var days => spec with { DayOfWeekList = days }
     };
@@ -191,9 +208,8 @@ internal static class PhraseCandidates
         var written = dates.Days.Values(1, LongestMonth);
         if (written.Count > 1 && Range(dates.Days, 1, LongestMonth) is var (start, end))
         {
-            // "every 3 months between the 1st and 15th", otherwise "every day between the 1st and 15th"
-            var countsMonths = !isShort && EvenInterval(schedule.Months, MonthsPerYear, 1) > 1;
-            yield return (countsMonths ? monthly : spec) with { DayStart = start, DayEnd = end };
+            // Not "every 3 months between the 1st and 15th", which sounds like one run every 3 months
+            yield return spec with { DayStart = start, DayEnd = end };
         }
 
         if (!isShort && RangeStep(dates.Days, written, LongestMonth) is { } step)
@@ -215,8 +231,7 @@ internal static class PhraseCandidates
             yield return monthly with { DayList = occurring, DayOfMonth = occurring[0] };
         }
 
-        // An interval of seconds has no other way to name a single date
-        if (isShort && InARow(occurring) is var (first, last) && (occurring.Count > 1 || spec.Unit == IntervalUnit.Seconds))
+        if (isShort && occurring.Count > 1 && InARow(occurring) is var (first, last))
         {
             yield return spec with { DayStart = first, DayEnd = last };
         }

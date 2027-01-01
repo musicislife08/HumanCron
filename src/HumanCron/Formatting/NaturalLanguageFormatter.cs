@@ -1,5 +1,6 @@
 using HumanCron.Cron;
 using HumanCron.Models.Internal;
+using HumanCron.Parsing;
 using HumanCron.Utilities;
 using System;
 using System.Collections.Generic;
@@ -77,9 +78,9 @@ internal static class NaturalLanguageFormatter
     private static string? Hours(ScheduleSpec spec) => spec switch
     {
         { HourList: { Count: > 0 } list } => $"at hours {CronFormatHelpers.CompactList(list)}",
-        // With other minutes than 0, "until 5pm" would leave out 5:30pm. The whole hour is meant.
-        { HourStart: { } start, HourEnd: { } end, HourStep: not null, MinuteList: null, MinuteStart: null } =>
-            $"between {PhraseText.Hour(start)} and {PhraseText.Hour(end)} of each day",
+        // "until 5pm" would leave out 5:30pm
+        { HourStart: { } start, HourEnd: { } end } when PhraseRules.RunsInsideTheHour(spec) => $"between hours {start} and {end}",
+        { HourStart: { } start, HourEnd: { } end, HourStep: not null } => $"between {PhraseText.Hour(start)} and {PhraseText.Hour(end)} of each day",
         { HourStart: { } start, HourEnd: { } end } => $"between hours {PhraseText.Hour(start)} and {PhraseText.Hour(end)}",
         _ => null
     };

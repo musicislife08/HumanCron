@@ -176,6 +176,11 @@ public class QuartzTriggerTextTests
     [TestCase("FREQ=MONTHLY;INTERVAL=5;BYMONTHDAY=15", "2027-01-08T17:00:00Z", "every 5 months on the 15th at 5pm")]
     [TestCase("FREQ=YEARLY;INTERVAL=2;BYMONTH=3;BYDAY=3FR", "2027-01-08T17:00:00Z", "every 2 years on the 3rd friday at 5pm in march")]
     [TestCase("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=5", "2027-01-08T17:00:00Z", "every year on march 5th at 5pm")]
+    [TestCase("FREQ=MONTHLY;BYHOUR=9", "2027-01-08T17:00:00Z", "every month on the 8th at 9am")]
+    [TestCase("FREQ=MONTHLY", "2027-01-08T17:00:00Z", "every month on the 8th at 5pm")]
+    [TestCase("FREQ=DAILY", "2027-01-08T17:00:00Z", "every day at 5pm")]
+    [TestCase("FREQ=WEEKLY", "2027-01-08T17:00:00Z", "every 7 days")]
+    [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR;BYHOUR=22,23,0,1", "2027-01-08T17:00:00Z", "every 2 weeks on friday at hours 0,1,22,23")]
     [TestCase("FREQ=YEARLY;BYHOUR=9", "2027-01-08T17:00:00Z", "every year on january 8th at 9am")]
     public void ForeignRule_ThatIsUnderstood(string rule, string start, string text) => Assert.That(Accept(Trigger(Rule(rule), start)).Value, Is.EqualTo(text));
 
@@ -192,6 +197,13 @@ public class QuartzTriggerTextTests
     [TestCase("FREQ=MONTHLY;BYDAY=FR;BYSETPOS=3", "2027-01-08T17:00:00Z", "no words for the days")]
     [TestCase("FREQ=HOURLY;INTERVAL=5", "2027-01-08T17:00:00Z", "days, weeks, months or years")]
     [TestCase("FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15", "2027-02-01T17:00:00Z", "It runs every 3 months on the 15th of the month at 5pm.")]
+    [TestCase("FREQ=MONTHLY;INTERVAL=3;BYHOUR=9", "2027-02-08T17:00:00Z", "It runs every 3 months on the 8th of the month at 9am.")]
+    [TestCase("FREQ=DAILY;INTERVAL=2;BYMONTHDAY=15;BYHOUR=9;BYMINUTE=0;BYSECOND=0", "2027-01-08T17:00:00Z", "It runs every 2 days at 9am, but only on the 15th of the month.")]
+    [TestCase("FREQ=DAILY;INTERVAL=3;BYMONTHDAY=-1;BYHOUR=2", "2027-01-08T17:00:00Z", "It runs every 3 days at 2am, but only on the last day of the month.")]
+    [TestCase("FREQ=DAILY;INTERVAL=2;BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO", "2027-01-08T17:00:00Z",
+        "It runs every 2 days at 5pm, but only on each Monday that falls on the 1st to 7th of the month.")]
+    [TestCase("FREQ=YEARLY;INTERVAL=120", "2027-01-08T17:00:00Z", "It runs every 120 years on January 8 at 5pm.")]
+    [TestCase("FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYMONTHDAY=29", "2027-01-08T17:00:00Z", "the days it chooses are never in the time it counts")]
     [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO", "2027-01-08T17:00:00Z", "in a way that no HumanCron phrase says")]
     [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR", "2027-01-08T17:00:30Z", "at 5:00:30pm")]
     [TestCase("FREQ=MONTHLY;INTERVAL=5;BYMONTHDAY=15,-1", "2027-01-08T17:00:00Z", "the 15th and the last day")]
@@ -236,6 +248,130 @@ public class QuartzTriggerTextTests
     [TestCase(1, IntervalUnit.Month, "2027-01-31T14:00:00Z")]
     public void CalendarInterval_ThatMoves_IsRefused(int interval, IntervalUnit unit, string start) =>
         Assert.That(Refuse(Trigger(Calendar(interval, unit, NewYork), start)), Does.Contain("no HumanCron phrase says").IgnoreCase);
+
+    /// <summary>
+    /// A trigger starts now when nobody says otherwise, which is hardly ever a whole second
+    /// </summary>
+    [TestCase(1, IntervalUnit.Day, "2027-01-04T17:00:00.5Z", "every day at 5pm")]
+    [TestCase(1, IntervalUnit.Day, "2027-01-08T17:00:00.5Z", "every day at 5pm")]
+    [TestCase(1, IntervalUnit.Week, "2027-01-01T17:00:00.123Z", "every friday at 5pm")]
+    [TestCase(1, IntervalUnit.Month, "2027-01-01T17:00:00.999Z", "every month on the 1st at 5pm")]
+    [TestCase(1, IntervalUnit.Year, "2027-01-01T17:00:00.5Z", "every year on january 1st at 5pm")]
+    [TestCase(2, IntervalUnit.Week, "2027-01-01T17:00:00.5Z", "every 2 weeks")]
+    [TestCase(6, IntervalUnit.Hour, "2027-01-01T17:00:00.5Z", "every day at hours 5,11,17,23")]
+    [TestCase(45, IntervalUnit.Minute, "2027-01-06T09:00:00.5Z", "every 45 minutes at 9am")]
+    public void StartWithAPartOfASecond_IsDescribed(int interval, IntervalUnit unit, string start, string text)
+    {
+        Assert.That(Accept(Trigger(Calendar(interval, unit), start)).Value, Is.EqualTo(text));
+        Assert.That(Refuse(Trigger(Calendar(1, IntervalUnit.Day), "2027-01-01T17:00:36.5Z")), Does.EndWith("It runs every day at 5:00:36pm."));
+    }
+
+    [Test]
+    public void StartThatIsTooFarAhead_IsTheReason()
+    {
+        foreach (var schedule in new[] { Calendar(1, IntervalUnit.Day), Calendar(45, IntervalUnit.Minute), Rule("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR") })
+        {
+            Assert.That(Refuse(Trigger(schedule, "2200-01-01T00:00:00Z")),
+                Is.EqualTo("This trigger starts on January 1, 2200 at 12am (UTC). HumanCron only describes counts that start between 1900 and 2127."));
+        }
+    }
+
+    [Test]
+    public void EndThatNeverComes_IsNone() => Assert.That(
+        Accept(TriggerBuilder.Create().WithSchedule(Cron("0 0 9 * * ?", "Asia/Tokyo")).StartAt(Now.ToDateTimeOffset()).EndAt(DateTimeOffset.MaxValue).Build()).Value,
+        Is.EqualTo("every day at 9am"));
+
+    [Test]
+    public void ExtremeStartsAndEnds_NeverThrow()
+    {
+        var calendars = from unit in Enum.GetValues<IntervalUnit>().Where(unit => unit != IntervalUnit.Millisecond)
+            from interval in new[] { 1, 2, 45 }
+            from zone in new[] { "UTC", NewYork, "Asia/Tokyo" }
+            select Calendar(interval, unit, zone);
+        IScheduleBuilder[] schedules =
+        [
+            .. calendars, Cron("0 0 9 * * ?", "Asia/Tokyo"), Cron("0 0 9 29 2 ?", NewYork), Rule("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR", "Asia/Tokyo"), Rule("FREQ=YEARLY;INTERVAL=3", NewYork)
+        ];
+        DateTimeOffset[] moments =
+        [
+            DateTimeOffset.MinValue, DateTimeOffset.MinValue.AddDays(1), new(1899, 12, 31, 23, 59, 59, TimeSpan.Zero), new(2126, 12, 31, 0, 0, 0, TimeSpan.Zero),
+            new(2200, 1, 1, 0, 0, 0, TimeSpan.Zero), DateTimeOffset.MaxValue.AddDays(-1), DateTimeOffset.MaxValue
+        ];
+        var described = 0;
+        Parallel.ForEach(schedules, schedule =>
+        {
+            foreach (var start in moments)
+            {
+                foreach (var end in moments.Cast<DateTimeOffset?>().Append(null))
+                {
+                    ITrigger trigger;
+                    try
+                    {
+                        var builder = TriggerBuilder.Create().WithSchedule(schedule).StartAt(start);
+                        trigger = (end is { } last ? builder.EndAt(last) : builder).Build();
+                    }
+                    catch (Exception)
+                    {
+                        continue; // Quartz itself refuses it
+                    }
+
+                    foreach (var reader in new[] { null, "Pacific/Kiritimati", "Pacific/Niue", NewYork })
+                    {
+                        Assert.DoesNotThrow(
+                            () => QuartzConverting.Converter().ToNaturalLanguage(trigger, reader is null ? null : DateTimeZoneProviders.Tzdb[reader]), $"{start} {end} {reader}");
+                        Interlocked.Increment(ref described);
+                    }
+                }
+            }
+        });
+
+        Assert.That(described, Is.GreaterThan(1000));
+    }
+
+    /// <summary>
+    /// From February 29, every 10 years. Quartz uses February 28, 2038, which "every 10 years on february 29th" does not say.
+    /// </summary>
+    [TestCase("UTC")]
+    [TestCase(NewYork)]
+    public void CountThatLeavesItsDateLater_IsRefused(string zone) =>
+        Assert.That(Refuse(Trigger(Rule("FREQ=YEARLY;INTERVAL=10;BYHOUR=9", zone), "2028-02-29T12:00:00Z")), Does.Contain("in a way that no HumanCron phrase says"));
+
+    /// <summary>
+    /// What an error says about a rule that counts, against the runs of its trigger
+    /// </summary>
+    [Test]
+    public void SentenceAboutARule_IsTrue()
+    {
+        string[] counts = ["DAILY;INTERVAL=2", "DAILY;INTERVAL=3", "WEEKLY;INTERVAL=2", "WEEKLY;INTERVAL=3", "MONTHLY;INTERVAL=2", "MONTHLY;INTERVAL=5", "YEARLY;INTERVAL=2", "YEARLY;INTERVAL=3"];
+        string[] months = ["", ";BYMONTH=3", ";BYMONTH=1,2,7"];
+        string[] days =
+        [
+            "", ";BYMONTHDAY=15", ";BYMONTHDAY=31", ";BYMONTHDAY=1,15", ";BYMONTHDAY=-1", ";BYMONTHDAY=-3", ";BYMONTHDAY=15,-1", ";BYDAY=MO", ";BYDAY=MO,WE,FR",
+            ";BYDAY=MO,TU,WE,TH,FR", ";BYDAY=3FR", ";BYDAY=-1MO", ";BYMONTHDAY=1,2,3,4,5,6,7;BYDAY=MO", ";BYMONTHDAY=10,11,12,13,14;BYDAY=SA,SU"
+        ];
+        string[] times = [";BYHOUR=9;BYMINUTE=0;BYSECOND=0", ";BYHOUR=9,17;BYMINUTE=30;BYSECOND=0", ";BYHOUR=9;BYMINUTE=0;BYSECOND=30", ";BYHOUR=0,1,2,3,4,5,6,22,23;BYMINUTE=0;BYSECOND=0"];
+        var checkedSentences = 0;
+
+        var faults = (from count in counts from month in months from day in days from time in times select $"FREQ={count}{month}{day}{time}").AsParallel().Select(rule =>
+        {
+            var trigger = Trigger(Rule(rule), "2027-01-01T00:00:00Z");
+            if (QuartzConverting.Converter().ToNaturalLanguage(trigger) is not ParseResult<string>.Error error ||
+                System.Text.RegularExpressions.Regex.Match(error.Message, @"It runs (.+?)\. (?:The next run is on|No run is left)") is not { Success: true } sentence)
+            {
+                return null;
+            }
+
+            Interlocked.Increment(ref checkedSentences);
+            var runs = QuartzConverting.Runs((IOperableTrigger)trigger).Take(40).Select(run => run.InUtc().LocalDateTime).Where(run => run.Year < 2050).ToList();
+            var said = HumanCron.Tests.Cron.SentenceRuns.ReadCounted(sentence.Groups[1].Value, runs[0].Date.ToDateOnly());
+            var expected = said.Dates.SelectMany(date => said.Times.Select(at => LocalDate.FromDateOnly(date) + LocalTime.FromTimeOnly(at))).Where(run => run >= runs[0] && run.Year < 2050).Take(40);
+            return expected.SequenceEqual(runs) ? null : $"{rule}: {sentence.Value}";
+        }).OfType<string>().ToList();
+
+        TestContext.Out.WriteLine($"{checkedSentences} sentences");
+        Assert.That(faults, Is.Empty);
+        Assert.That(checkedSentences, Is.GreaterThan(200));
+    }
 
     [Test]
     public void OtherTriggers_AreRefused()

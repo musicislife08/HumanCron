@@ -7,7 +7,7 @@ namespace HumanCron.Tests.Cron;
 /// When a schedule runs according to the sentence that describes it. Reads only the words, and uses no code of the library, so that a sentence
 /// that is not true cannot hide here. Throws for a sentence that it does not know.
 /// </summary>
-/// <param name="Dates">The dates of 2000 to 2027, or of the year it names</param>
+/// <param name="Dates">The dates of 28 years, or of the year it names</param>
 /// <param name="Times">The times on each of them</param>
 internal sealed partial record SentenceRuns(IReadOnlyList<DateOnly> Dates, IReadOnlyList<TimeOnly> Times)
 {
@@ -21,21 +21,51 @@ internal sealed partial record SentenceRuns(IReadOnlyList<DateOnly> Dates, IRead
 
     private static readonly string[] Months = CultureInfo.InvariantCulture.DateTimeFormat.MonthNames[..12];
 
-    public static SentenceRuns Read(string sentence)
+    /// <summary>
+    /// "every 2 weeks on Friday at 5pm", counted from its first run: the days as if it ran every week, and of those the ones in every second week
+    /// </summary>
+    /// <param name="sentence">The words</param>
+    /// <param name="first">The date of the first run</param>
+    public static SentenceRuns ReadCounted(string sentence, DateOnly first)
+    {
+        var start = Regex.Match(sentence, "^(?<times>.*, )?every (?<count>[0-9]+ )?(?<unit>day|week|month|year)s?");
+        var count = start.Groups["count"].Success ? int.Parse(start.Groups["count"].Value) : 1;
+        var unit = start.Groups["unit"].Value;
+        var rest = sentence[start.Length..];
+
+        // ", but only on the 15th of the month" and " on the 15th of the month" name the days in the same way
+        rest = Regex.Replace(rest, "(.*), but only( on .+)$", "$2$1").Replace("of the month", "of every month");
+        rest = Regex.Replace(rest, "^ on each ", " every ");
+        rest = Regex.Replace(rest, "^ on ((?:(?:, | and )?(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)+|Monday to Friday)", " every $1");
+        var all = Read((start.Groups["times"].Value + (Regex.IsMatch(rest, "^ (?:on|every) ") ? rest[1..] : $"every day{rest}")).Trim(), first.Year);
+        return all with { Dates = all.Dates.Where(date => date >= first && Counts(date)).ToList() };
+
+        bool Counts(DateOnly date) => unit switch
+        {
+            "day" => (date.DayNumber - first.DayNumber) % count == 0,
+            "week" => (Sunday(date) - Sunday(first)) / 7 % count == 0,
+            "month" => ((date.Year - first.Year) * 12 + date.Month - first.Month) % count == 0,
+            _ => (date.Year - first.Year) % count == 0
+        };
+
+        static int Sunday(DateOnly date) => date.DayNumber - (int)date.DayOfWeek;
+    }
+
+    public static SentenceRuns Read(string sentence, int firstYear = 2000)
     {
         var first = TimesFirst().Match(sentence);
         var timesText = first.Success ? first.Groups["times"].Value : TimesInside().Match(sentence) is { Success: true } inside ? inside.Groups["times"].Value : "at 12am";
         var daysText = first.Success ? first.Groups["days"].Value : TimesInside().Replace(sentence, "", 1);
 
         return new SentenceRuns(
-            (daysText == "" ? "every day" : daysText).Split(" and also ").SelectMany(ReadDates).Distinct().Order().ToList(),
+            (daysText == "" ? "every day" : daysText).Split(" and also ").SelectMany(text => ReadDates(text, firstYear)).Distinct().Order().ToList(),
             ReadTimes(timesText).Distinct().Order().ToList());
     }
 
-    private static IEnumerable<DateOnly> ReadDates(string text)
+    private static IEnumerable<DateOnly> ReadDates(string text, int firstYear)
     {
         var year = Regex.Match(text, " in ([0-9]{4})");
-        var years = year.Success ? [int.Parse(year.Groups[1].Value)] : Enumerable.Range(2000, 28);
+        var years = year.Success ? [int.Parse(year.Groups[1].Value)] : Enumerable.Range(firstYear, 28);
         text = text.Replace(year.Success ? year.Value : "\0", "");
 
         // "but only when that is the 1st to 7th" names another rule for the same days

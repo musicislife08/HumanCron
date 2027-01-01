@@ -350,6 +350,13 @@ public class CronScheduleCompilerTests
                 foreach (var suggestion in suggestions)
                 {
                     var schedule = Compiling.Accept(suggestion);
+                    if (error.Message.Contains(" past the end of the month"))
+                    {
+                        // Exactly the dates that the message names, however often the interval alone would run
+                        Assert.That(schedule.HasSameFireTimes(CronScheduleBuilder.Build(IntervalUnits.Simplify(spec))), $"'{phrase}': {error.Message}");
+                        continue;
+                    }
+
                     if (!ChoicesThatChangeTheRate.Any(error.Message.Contains))
                     {
                         Assert.That(RunRate.Of(schedule) / RunRate.Asked(spec), Is.InRange(0.5, 2), $"'{phrase}': {error.Message}");
