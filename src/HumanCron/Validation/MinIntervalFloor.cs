@@ -1,3 +1,4 @@
+using HumanCron.Cron;
 using HumanCron.Parsing;
 using System;
 
@@ -15,10 +16,14 @@ internal sealed record MinIntervalFloor(TimeSpan MinInterval, string Phrase)
     /// The message when a schedule runs more often than the floor allows, or null when it is fine
     /// </summary>
     /// <param name="tightestGap">The smallest gap between two runs</param>
-    public string? FindViolation(TimeSpan tightestGap) =>
-        tightestGap < MinInterval
-            ? $"'{Phrase}' runs more often than the minimum allowed interval of {Format(MinInterval)}"
-            : null;
+    /// <param name="adjustment">
+    /// What relaxed mode changed, because then the phrase alone does not explain why it runs too often
+    /// </param>
+    public string? FindViolation(TimeSpan tightestGap, Adjustment? adjustment = null) =>
+        tightestGap >= MinInterval ? null
+        : adjustment?.Summary is { } changes
+            ? $"{changes} Some of these runs are closer together than the minimum allowed interval of {Format(MinInterval)}."
+            : $"'{Phrase}' runs more often than the minimum allowed interval of {Format(MinInterval)}";
 
     /// <summary>
     /// Format a TimeSpan floor value for the MinInterval violation error message, in the

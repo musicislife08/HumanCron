@@ -47,6 +47,9 @@ internal sealed record AskedClause(string Text)
     /// <summary>Words that show that a warning speaks about this clause</summary>
     public string[] Names { get; private init; } = [];
 
+    /// <summary>Whether warnings speak about this clause</summary>
+    public bool IsNamedIn(string messages) => Names.Any(name => messages.Contains(name, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Every clause of <see cref="Matrix.PhraseCombinations"/>, and ranges of days that are short or wrap from the end of a month</summary>
     public static readonly IReadOnlyDictionary<string, AskedClause> All = new AskedClause[]
     {
@@ -94,7 +97,7 @@ internal sealed record AskedClause(string Text)
         },
         new("on weekday nearest the 31st")
         {
-            IsDate = true, Date = date => DateTime.DaysInMonth(date.Year, date.Month) == 31 && IsLastWeekday(date), Names = ["without a 31st", "on the weekday nearest the 31st"],
+            IsDate = true, Date = date => DateTime.DaysInMonth(date.Year, date.Month) == 31 && IsLastWeekday(date), Names = ["without a 31st", "the weekday nearest the 31st", "no 31st in"],
             PromisedWeekdays = MondayToFriday, PromiseName = "cannot run on the weekday nearest the 31st"
         },
         new("on january 1st") { IsDate = true, Date = date => date.Day == 1, Months = [1], Names = ["january 1st"] },
@@ -105,7 +108,7 @@ internal sealed record AskedClause(string Text)
         new("in january") { Months = [1], Names = ["in january"] },
         new("in january,april") { Months = [1, 4], Names = ["in january,april"] },
         new("between june and august") { Months = [6, 7, 8], Names = ["between june and august"] },
-        new("in year 2027") { Year = 2027, Names = ["in the year 2027"] }
+        new("in year 2027") { Year = 2027, Names = ["in the year 2027", "No time is left in 2027"] }
     }.ToDictionary(clause => clause.Text);
 
     private static AskedClause Range(string text, int start, int end) => new(text)

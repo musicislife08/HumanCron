@@ -1,5 +1,4 @@
 using HumanCron.Models;
-using HumanCron.Parsing;
 using HumanCron.Tests.Converters;
 using HumanCron.Tests.Cron;
 using HumanCron.Tests.Engines;
@@ -33,9 +32,7 @@ public class UnixMatrixTests
         Assert.That(UnixConverting.Accept(phrase).Value, Is.EqualTo(cron));
 
     [Test]
-    public void WhatUnixLacks_IsRefused(
-        [ValueSource(nameof(RefusedPhrases))] string phrase, [Values] TranslationMode mode) =>
-        UnixConverting.Refuse(phrase, mode: mode);
+    public void WhatUnixLacks_IsRefused([ValueSource(nameof(RefusedPhrases))] string phrase) => UnixConverting.Refuse(phrase);
 
     [TestCaseSource(typeof(PhraseRows), nameof(PhraseRows.ExactOrRefused))]
     public void Undocumented_IsExactOrRefused(string phrase, string cron, string _)

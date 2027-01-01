@@ -1,6 +1,7 @@
 using HumanCron.Cron;
 using HumanCron.Models.Internal;
 using HumanCron.Utilities;
+using NodaTime;
 using Quartz;
 using System;
 using NaturalIntervalUnit = HumanCron.Models.Internal.IntervalUnit;
@@ -36,7 +37,7 @@ internal static class QuartzCalendarIntervalBuilder
         _ => throw new InvalidOperationException($"{spec.Unit} use a recurrence rule.")
     };
 
-    public static CalendarIntervalScheduleBuilder Build(ScheduleSpec spec) => CalendarIntervalScheduleBuilder.Create()
+    public static CalendarIntervalScheduleBuilder Build(ScheduleSpec spec, DateTimeZone zone) => CalendarIntervalScheduleBuilder.Create()
         .WithInterval(spec.Interval, spec.Unit switch
         {
             NaturalIntervalUnit.Seconds => QuartzIntervalUnit.Second,
@@ -44,5 +45,5 @@ internal static class QuartzCalendarIntervalBuilder
             NaturalIntervalUnit.Hours => QuartzIntervalUnit.Hour,
             _ => throw new InvalidOperationException($"{spec.Unit} use a recurrence rule.")
         })
-        .InTimeZone(TimeZoneConverter.ToTimeZoneInfo(spec.TimeZone));
+        .InTimeZone(TimeZoneConverter.ToTimeZoneInfo(zone));
 }

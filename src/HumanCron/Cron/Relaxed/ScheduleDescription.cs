@@ -1,5 +1,7 @@
 using HumanCron.Cron.Days;
+using HumanCron.Models.Internal;
 using HumanCron.Utilities;
+using NodaTime;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,20 +19,76 @@ internal static class ScheduleDescription
 
     /// <param name="schedule">The schedule</param>
     /// <param name="namesMidnight">Whether to name the time when it only runs at midnight, which is what cron fills in</param>
-    public static string Describe(CronSchedule schedule, bool namesMidnight)
-    {
-        var days = Days(schedule);
-        var times = Times(schedule);
-        if (times.StartsWith("at ", StringComparison.Ordinal) && !RunsSeveralTimesAnHour(schedule) && schedule.Hours.Values(0, 23).Count < 24)
-        {
-            return (times == "at 12am" && !namesMidnight ? days : $"{days} {times}") + Restart(schedule);
-        }
+    /// <param name="late">How much later than the schedule every run is, negative when it is earlier</param>
+    public static string Describe(CronSchedule schedule, bool namesMidnight, TimeSpan late = default) =>
+        Combine(Days(schedule), Restart(schedule) + WhereDatesExist(schedule), schedule, namesMidnight) + Delay(schedule, late);
 
-        return days == "every day" ? times : $"{times}, {days}{Restart(schedule)}";
+    /// <summary>
+    /// Describes a schedule that runs only in some of its days, weeks, months or years: "every 2 weeks on Monday at 9am"
+    /// </summary>
+    /// <param name="schedule">The days and times, as if it ran in each of them</param>
+    /// <param name="interval">2 for every second week</param>
+    /// <param name="unit">Days, weeks, months or years</param>
+    /// <param name="namesDay">Whether the schedule says which day. Otherwise that depends on when it starts.</param>
+    /// <param name="namesMidnight">Whether to name the time when it only runs at midnight</param>
+    public static string DescribeEvery(CronSchedule schedule, int interval, IntervalUnit unit, bool namesDay, bool namesMidnight)
+    {
+        var every = Every(interval, unit);
+        var months = schedule.Months.Values(1, 12);
+        var monthNames = MonthNames(months);
+        var inMonths = months.Count == 12 ? "" : $" in {monthNames}";
+        var ofMonths = months.Count == 12 ? "the month" : monthNames;
+        var onlyOn = unit == IntervalUnit.Days && schedule.Day is DaysOfWeek weekdays ? $", but only on {Weekdays(weekdays.Days)}" : "";
+        var days = schedule.Day switch
+        {
+            _ when !namesDay || unit == IntervalUnit.Days => every + inMonths,
+            DaysOfWeek on => $"{every} on {Weekdays(on.Days)}{inMonths}",
+            WeekdaysOnDates both => $"{every} on each {Weekdays(both.Weekdays)} that falls on the {DateRange(schedule, both.Dates)} of {ofMonths}",
+            DaysOfMonth dates when months is [var month] && Dates(schedule, dates) is [var day] => $"{every} on {PhraseText.MonthName(month)} {day}",
+            _ => $"{every} on {NamedDay(schedule)} of {ofMonths}"
+        };
+
+        return Combine(days + InYear(schedule), onlyOn + WhereDatesExist(schedule), schedule, namesMidnight);
     }
 
     /// <summary>
-    /// Where a step through the days of the month starts again. Goes last, so that the time stays next to the days.
+    /// "every 2 weeks", "every week"
+    /// </summary>
+    public static string Every(int interval, IntervalUnit unit) =>
+        PhraseWriter.Interval(new ScheduleSpec { Interval = interval, Unit = unit, TimeZone = DateTimeZone.Utc });
+
+    /// <param name="days">The days: "every Monday"</param>
+    /// <param name="end">What goes last, so that the time stays next to the days</param>
+    /// <param name="schedule">The times</param>
+    /// <param name="namesMidnight">Whether to name the time when it only runs at midnight</param>
+    private static string Combine(string days, string end, CronSchedule schedule, bool namesMidnight)
+    {
+        var times = Times(schedule);
+        if (times.StartsWith("at ", StringComparison.Ordinal) && !RunsSeveralTimesAnHour(schedule) && schedule.Hours.Values(0, 23).Count < 24)
+        {
+            return (times == "at 12am" && !namesMidnight ? days : $"{days} {times}") + end;
+        }
+
+        return days == "every day" ? times : $"{times}, {days}{end}";
+    }
+
+    /// <summary>
+    /// ", but always 30 minutes earlier, for example at 8:30am instead of 9am"
+    /// </summary>
+    private static string Delay(CronSchedule schedule, TimeSpan late)
+    {
+        if (late == TimeSpan.Zero)
+        {
+            return "";
+        }
+
+        var first = new TimeOnly(schedule.Hours.Values(0, 23)[0], schedule.Minutes.Values(0, 59)[0], schedule.Seconds.Values(0, 59)[0]);
+        return $", but always {PhraseText.Duration(late)} {(late > TimeSpan.Zero ? "later" : "earlier")}, " +
+               $"for example at {ShiftedTime.Create(first, late).Name} instead of {PhraseText.Time(first)}";
+    }
+
+    /// <summary>
+    /// Where a step through the days of the month starts again
     /// </summary>
     private static string Restart(CronSchedule schedule)
     {
@@ -43,6 +101,43 @@ internal static class ScheduleDescription
         return schedule.Day is WeekdaysOnDates both ? $"{restart}, and only on {Weekdays(both.Weekdays)}" : restart;
     }
 
+    /// <summary>
+    /// Says that some months do not have all of the named days. A single one in every month is said by <see cref="OnlyWhereItOccurs"/>.
+    /// </summary>
+    private static string WhereDatesExist(CronSchedule schedule) =>
+        StepThroughDays(schedule) is not null || !LacksDays(schedule) ? ""
+        : schedule.Day is DaysOfMonth dates && Dates(schedule, dates).Count > 1 ? ", where these dates exist"
+        : schedule.Months.Values(1, 12).Count < 12 ? ", where that day exists"
+        : "";
+
+    /// <summary>
+    /// Whether a month can lack one of the days that the schedule names
+    /// </summary>
+    private static bool LacksDays(CronSchedule schedule) => schedule.Day switch
+    {
+        DaysOfMonth dates => Dates(schedule, dates)[^1] > MonthLengths(schedule)[0],
+        NthWeekday { Nth: 5 } or LastDay { DaysBefore: >= 28 } => schedule.Year is null || schedule.SampleDates().Count() < schedule.Months.Values(1, 12).Count,
+        _ => false
+    };
+
+    /// <summary>
+    /// The dates without those that never come: a range until the 31st ends on the 30th of April
+    /// </summary>
+    private static IReadOnlyList<int> Dates(CronSchedule schedule, DaysOfMonth dates)
+    {
+        var all = dates.Days.Values(1, 31);
+        var longest = MonthLengths(schedule)[^1];
+        return all[0] > longest ? all : all.Where(date => date <= longest).ToList();
+    }
+
+    /// <summary>
+    /// How long the months of the schedule can be, the shortest first
+    /// </summary>
+    private static IReadOnlyList<int> MonthLengths(CronSchedule schedule) => (
+        from year in new[] { schedule.Year ?? 2027, schedule.Year ?? 2028 } // a common year and a leap year
+        from month in schedule.Months.Values(1, 12)
+        select DateTime.DaysInMonth(year, month)).Distinct().Order().ToList();
+
     private static Step? StepThroughDays(CronSchedule schedule)
     {
         var dates = schedule.Day is WeekdaysOnDates both ? both.Dates : schedule.Day as DaysOfMonth;
@@ -52,9 +147,9 @@ internal static class ScheduleDescription
     private static string Days(CronSchedule schedule)
     {
         var months = schedule.Months.Values(1, 12);
-        var monthNames = PhraseText.JoinWithAnd(months.Select(PhraseText.MonthName).ToList());
+        var monthNames = MonthNames(months);
         var inMonths = months.Count == 12 ? "" : $" in {monthNames}";
-        var inYear = schedule.Year is { } year ? $" in {year:0000}" : "";
+        var inYear = InYear(schedule);
         if (EveryDayOrWeekday(schedule.Day) is { } every)
         {
             return $"{every}{inMonths}{inYear}";
@@ -62,26 +157,32 @@ internal static class ScheduleDescription
 
         if (StepThroughDays(schedule) is { } step)
         {
-            var until = step.End is { } last and < 31 ? $" until the {PhraseText.Ordinal(last)}" : "";
+            var until = step.End is { } last and < 31 && last < MonthLengths(schedule)[^1] ? $" until the {PhraseText.Ordinal(last)}" : "";
             return $"every {step.Interval} days{until}{inMonths}{inYear}";
         }
 
         if (schedule.Day is WeekdaysOnDates both)
         {
-            return $"every {Weekdays(both.Weekdays)} that falls on the {Runs(both.Dates.Days.Values(1, 31), PhraseText.Ordinal)} of " +
+            return $"every {Weekdays(both.Weekdays)} that falls on the {DateRange(schedule, both.Dates)} of " +
                    (months.Count == 12 ? "every month" : monthNames) + inYear;
         }
 
         var everyYear = schedule.Year is null ? "every year " : "";
-        if (months is [var month] && schedule.Day is DaysOfMonth days && days.Days.Values(1, 31) is [var day])
+        if (months is [var month] && schedule.Day is DaysOfMonth days && Dates(schedule, days) is [var day])
         {
             return $"{everyYear}on {PhraseText.MonthName(month)} {day}{inYear}";
         }
 
         return months.Count == 12
-            ? $"on {NamedDay(schedule.Day)} of every month{OnlyWhereItOccurs(schedule.Day)}{inYear}"
-            : $"{everyYear}on {NamedDay(schedule.Day)} of {monthNames}{inYear}";
+            ? $"on {NamedDay(schedule)} of every month{OnlyWhereItOccurs(schedule)}{inYear}"
+            : $"{everyYear}on {NamedDay(schedule)} of {monthNames}{inYear}";
     }
+
+    private static string MonthNames(IReadOnlyList<int> months) => PhraseText.JoinWithAnd(months.Select(PhraseText.MonthName).ToList());
+
+    private static string InYear(CronSchedule schedule) => schedule.Year is { } year ? $" in {year:0000}" : "";
+
+    private static string DateRange(CronSchedule schedule, DaysOfMonth dates) => Runs(Dates(schedule, dates), PhraseText.Ordinal);
 
     private static string? EveryDayOrWeekday(DayRule rule) => rule switch
     {
@@ -96,9 +197,9 @@ internal static class ScheduleDescription
             ? "Monday to Friday"
             : PhraseText.JoinWithAnd(days.Select(day => $"{day}").ToList());
 
-    private static string NamedDay(DayRule rule) => rule switch
+    private static string NamedDay(CronSchedule schedule) => schedule.Day switch
     {
-        DaysOfMonth days => $"the {Runs(days.Days.Values(1, 31), PhraseText.Ordinal)}",
+        DaysOfMonth days => $"the {DateRange(schedule, days)}",
         DaysAndLastDay days => $"the {Runs(days.Days, PhraseText.Ordinal)} and the last day",
         LastDay { DaysBefore: 0 } => "the last day",
         LastDay last => $"the {PhraseText.Ordinal(last.DaysBefore + 1)} to last day",
@@ -108,11 +209,11 @@ internal static class ScheduleDescription
         NearestWeekday nearest => $"the day from Monday to Friday nearest the {PhraseText.Ordinal(nearest.Day)}",
         NthWeekday nth => $"the {PhraseText.Ordinal(nth.Nth)} {nth.Day}",
         WeekdaysInWeeks weeks => $"the {PhraseText.JoinWithAnd(weeks.Weeks.Select(PhraseText.Ordinal).ToList())} {Names(weeks.Days)}",
-        _ => throw new InvalidOperationException($"Unknown day rule: {rule.GetType().Name}")
+        _ => throw new InvalidOperationException($"Unknown day rule: {schedule.Day.GetType().Name}")
     };
 
-    private static string OnlyWhereItOccurs(DayRule rule) =>
-        rule is NthWeekday { Nth: 5 } or LastDay { DaysBefore: >= 28 } ? " that has one" : "";
+    private static string OnlyWhereItOccurs(CronSchedule schedule) =>
+        LacksDays(schedule) && (schedule.Day is not DaysOfMonth dates || Dates(schedule, dates).Count == 1) ? " that has one" : "";
 
     private static string Times(CronSchedule schedule)
     {

@@ -1,5 +1,4 @@
 using HumanCron.Models;
-using HumanCron.Parsing;
 using HumanCron.Tests.Converters;
 using NodaTime;
 using Quartz;
@@ -234,12 +233,9 @@ public class QuartzUnevenIntervalTests
     [TestCase("every 101 years on the 15th", "Quartz", "only once")]
     public void Refusal_SaysWhatFailed(string phrase, params string[] parts)
     {
-        foreach (var mode in Enum.GetValues<TranslationMode>())
-        {
-            var message = QuartzConverting.Refuse(phrase, mode: mode);
+        var message = QuartzConverting.Refuse(phrase);
 
-            Assert.That(parts.Where(part => !message.Contains(part)), Is.Empty, message);
-        }
+        Assert.That(parts.Where(part => !message.Contains(part)), Is.Empty, message);
     }
 
     [TestCase("every 2 weeks on monday in year 1900")]
@@ -253,10 +249,7 @@ public class QuartzUnevenIntervalTests
     [TestCase("every month on february 29 in year 2027")]
     public void YearWithoutARun_IsRefused(string phrase)
     {
-        foreach (var mode in Enum.GetValues<TranslationMode>())
-        {
-            Assert.That(QuartzConverting.Refuse(phrase, mode: mode), Does.Contain("would never run"));
-        }
+        Assert.That(QuartzConverting.Refuse(phrase), Does.Contain("would never run"));
     }
 
     [TestCase("every 5 months on 31", "There is no 31st in February, April, June, September and November. Those runs are skipped.")]
@@ -270,10 +263,20 @@ public class QuartzUnevenIntervalTests
     [TestCase("every 5 months on weekday nearest the 31st", "There is no 31st in February, April, June, September and November. Those runs happen on the last weekday of the month instead.")]
     public void SkippedDates_GiveAWarning(string phrase, string message)
     {
-        var success = (ParseResult<TriggerBuilder<IJob>>.Success)QuartzConverting.ConvertToTrigger(phrase, mode: TranslationMode.Relaxed);
+        var success = (ParseResult<TriggerBuilder<IJob>>.Success)QuartzConverting.ConvertToTrigger(phrase);
 
         Assert.That(success.Warnings, Is.EqualTo(new[] { new ParseWarning(ParseWarningKind.SkipsDates, message) }));
     }
+
+    /// <summary>The first run is on April 30, 2027, because that March has no 5th Friday. Converted in April, nothing is skipped.</summary>
+    [TestCase("every 2 years on 5th friday in march,april,december in year 2027", "2027-01-05T12:00Z", "Not every month has a 5th Friday. Months without one are skipped.")]
+    [TestCase("every 2 years on 5th friday in march,april,december in year 2027", "2027-04-05T12:00Z", null)]
+    [TestCase("every 2 years on the 30th in february,march in year 2027", "2027-01-05T12:00Z", "There is no 30th in February. Those runs are skipped.")]
+    public void MonthsBeforeTheFirstRun_AreSkippedToo(string phrase, string now, string? message) =>
+        Assert.That(
+            ((ParseResult<TriggerBuilder<IJob>>.Success)QuartzConverting.ConvertToTrigger(phrase, now: Instant.FromDateTimeOffset(DateTimeOffset.Parse(now))))
+            .Warnings.Select(warning => warning.Message),
+            Is.EqualTo(message is null ? [] : new[] { message }));
 
     [TestCase("every 24 months on 31")]
     [TestCase("every 4 years on february 29")]

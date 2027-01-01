@@ -56,8 +56,6 @@ public class UnixSuggestionTests
         Assert.That(UnixConverting.Refuse(phrase, reason: ParseErrorReason.NotUnderstood), Is.EqualTo(message));
 
     [Test]
-    public void WhichWeekdayInRelaxedMode_IsNotOfferedEither() =>
-        Assert.That(
-            UnixConverting.Refuse("every month on monday", mode: TranslationMode.Relaxed),
-            Is.EqualTo("\"every month\" and \"on monday\" do not say which monday to run on, and Unix cron cannot pick one."));
+    public void WhichWeekdayInRelaxedMode_IsChosen() =>
+        Assert.That(UnixConverting.Accept("every month on monday", mode: TranslationMode.Relaxed).Value, Is.EqualTo("0 0 1 * *"));
 }

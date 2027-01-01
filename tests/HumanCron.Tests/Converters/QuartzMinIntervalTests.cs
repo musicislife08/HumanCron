@@ -31,6 +31,8 @@ public class QuartzMinIntervalTests
         ["every 45 minutes at 9am", "00:46:00", "46 minutes"],
         ["every 90 seconds", "00:02:00", "2 minutes"],
         ["every 36 hours", "2.00:00:00", "2 days"],
+        // 4 years that include February 2100 are a day shorter than all others
+        ["every 4 years", "1461.00:00:00", "1461 days"],
     ];
 
     [Test]
@@ -62,6 +64,7 @@ public class QuartzMinIntervalTests
     [TestCase("every 5 months on the 15th", "150.00:00:00")]
     [TestCase("every 2 years on april 10", "730.00:00:00")]
     [TestCase("every 2 years on april 10 in year 2027", "730.00:00:00")]
+    [TestCase("every 4 years", "1460.00:00:00")]
     public void AtTheFloor_IsAcceptedInBothModesByBothMethods(string phrase, string floor)
     {
         foreach (var mode in Enum.GetValues<TranslationMode>())

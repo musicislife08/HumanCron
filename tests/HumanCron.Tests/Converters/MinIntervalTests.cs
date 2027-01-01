@@ -120,7 +120,52 @@ public class MinIntervalTests
         [Values(
             "every 45 minutes on monday", "every 45 minutes between 9am and 5pm", "every 90 minutes on monday", "every 5 hours in january",
             "every 45 seconds on monday", "every 5 minutes between 9am and 5pm")] string phrase) =>
-        Assert.That(Reason(target, phrase, TimeSpan.FromHours(4) + TimeSpan.FromSeconds(1), mode), Is.Not.Null);
+        Assert.That(
+            Reason(target, phrase, TimeSpan.FromHours(4) + TimeSpan.FromSeconds(1), mode),
+            mode == TranslationMode.Strict ? Is.Not.Null : Is.EqualTo(ParseErrorReason.BelowMinInterval));
+
+    /// <summary>
+    /// The floor counts for what really runs: after relaxing, and after the move to the server's zone. Phrase, user's zone,
+    /// server's zone, the targets, and the smallest gap.
+    /// </summary>
+    [TestCase("every 45 minutes", "UTC", "UTC", "Unix,NCrontab,Hangfire", "00:15:00")]
+    [TestCase("every 45 minutes", "UTC", "UTC", "Quartz", "00:45:00")]
+    [TestCase("every 45 minutes on monday", "UTC", "UTC", "Unix,NCrontab,Hangfire,Quartz", "00:15:00")]
+    [TestCase("every 45 minutes in year 2027", "UTC", "UTC", "Quartz", "00:45:00")]
+    [TestCase("every 2 days", "UTC", "UTC", "Unix,NCrontab,Hangfire", "1.00:00:00")]
+    [TestCase("every 2 weeks on monday", "UTC", "UTC", "NCrontab,Hangfire", "14.00:00:00")]
+    [TestCase("every 10 days on monday", "UTC", "UTC", "Quartz", "14.00:00:00")]
+    [TestCase("every month on monday", "UTC", "UTC", "NCrontab,Hangfire,Quartz", "28.00:00:00")]
+    [TestCase("every monday between the 1st and 7th", "UTC", "UTC", "NCrontab,Hangfire,Quartz", "28.00:00:00")]
+    [TestCase("every 5 months on the 15th and 31st", "UTC", "UTC", "Quartz", "13.00:00:00")]
+    // Two dates become one
+    [TestCase("every month on the 30th and 31st", "UTC", "UTC", "Hangfire,Quartz", "28.00:00:00")]
+    // 3pm is 10pm on the server, and 6pm is moved there to 11pm
+    [TestCase("every month on the 28th at hours 15,18", "America/Phoenix", "UTC", "Unix,NCrontab", "01:00:00")]
+    [TestCase("every monday at hours 9,20", "America/Phoenix", "UTC", "Unix,NCrontab", "07:00:00")]
+    // The last run of the 28th is not at 11:50pm but at 4:50pm
+    [TestCase("every month between the 28th and 29th at 11:50pm", "America/Phoenix", "UTC", "Unix,NCrontab", "1.00:00:00")]
+    public void Relaxed_ChecksWhatRunsInTheEnd(string phrase, string user, string server, string targets, string gap)
+    {
+        foreach (var target in targets.Split(','))
+        {
+            var smallest = TimeSpan.Parse(gap);
+            Assert.That(Convert(target, phrase, smallest, TranslationMode.Relaxed, user, server), Is.TypeOf<ParseResult<string>.Success>(), target);
+            Assert.That(
+                (Convert(target, phrase, smallest + TimeSpan.FromSeconds(1), TranslationMode.Relaxed, user, server) as ParseResult<string>.Error)?.Reason,
+                Is.EqualTo(ParseErrorReason.BelowMinInterval), target);
+        }
+    }
+
+    /// <summary>
+    /// The phrase asks for 45 minutes, so the message has to say why that is too often
+    /// </summary>
+    [Test]
+    public void RelaxedMessage_SaysWhatWouldRun() => Assert.That(
+        Message("Unix", "every 45 minutes", TimeSpan.FromMinutes(30), TranslationMode.Relaxed),
+        Is.EqualTo(
+            "Unix cron cannot run every 45 minutes, because it starts counting again each hour. This runs at minutes 0 and 45 of every hour. " +
+            "Some of these runs are closer together than the minimum allowed interval of 30 minutes."));
 
     [Test]
     public void FloorThatForbidsNothing_AcceptsEverySchedule(
@@ -188,10 +233,11 @@ public class MinIntervalTests
     private static string? Message(string target, string phrase, TimeSpan? floor, TranslationMode mode) =>
         (Convert(target, phrase, floor, mode) as ParseResult<string>.Error)?.Message;
 
-    private static ParseResult<string> Convert(string target, string phrase, TimeSpan? floor, TranslationMode mode) => target switch
+    private static ParseResult<string> Convert(
+        string target, string phrase, TimeSpan? floor, TranslationMode mode, string user = "UTC", string server = "UTC") => target switch
     {
-        "Unix" => UnixConverting.Convert(phrase, mode: mode, minInterval: floor),
-        "NCrontab" => NCrontabConverting.Convert(phrase, mode: mode, minInterval: floor),
+        "Unix" => UnixConverting.Convert(phrase, user, server, mode, floor),
+        "NCrontab" => NCrontabConverting.Convert(phrase, user, server, mode, floor),
         "Hangfire" => HangfireConverting.Convert(phrase, mode: mode, minInterval: floor),
         _ => QuartzConverting.Convert(phrase, mode: mode, minInterval: floor) is ParseResult<global::Quartz.IScheduleBuilder>.Error error
             ? new ParseResult<string>.Error(error.Message, error.Reason)

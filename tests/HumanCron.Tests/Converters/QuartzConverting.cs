@@ -28,9 +28,10 @@ internal static class QuartzConverting
         string phrase, string user = "UTC", TranslationMode mode = TranslationMode.Strict, TimeSpan? minInterval = null, Instant? now = null) =>
         Converter(now).CreateTriggerBuilder(phrase, Options(user, mode, minInterval));
 
-    public static ParseResult<IScheduleBuilder>.Success Accept(string phrase, string user = "UTC", Instant? now = null)
+    public static ParseResult<IScheduleBuilder>.Success Accept(
+        string phrase, string user = "UTC", Instant? now = null, TranslationMode mode = TranslationMode.Strict)
     {
-        var result = Convert(phrase, user, now: now);
+        var result = Convert(phrase, user, mode, now: now);
 
         Assert.That(result, Is.TypeOf<ParseResult<IScheduleBuilder>.Success>(), $"'{phrase}' in {user}: {result}");
         return (ParseResult<IScheduleBuilder>.Success)result;
@@ -40,13 +41,14 @@ internal static class QuartzConverting
     /// The trigger of CreateTriggerBuilder. When HumanCron sets no start time, it starts at the conversion time
     /// instead of the time of the computer that runs the test.
     /// </summary>
-    public static IOperableTrigger AcceptTrigger(string phrase, string user = "UTC", Instant? now = null)
+    public static IOperableTrigger AcceptTrigger(
+        string phrase, string user = "UTC", Instant? now = null, TranslationMode mode = TranslationMode.Strict)
     {
-        var result = ConvertToTrigger(phrase, user, now: now);
+        var result = ConvertToTrigger(phrase, user, mode, now: now);
 
         Assert.That(result, Is.TypeOf<ParseResult<TriggerBuilder<IJob>>.Success>(), $"'{phrase}' in {user}: {result}");
         var builder = ((ParseResult<TriggerBuilder<IJob>>.Success)result).Value;
-        if (!NeedsStartTime(Accept(phrase, user, now)))
+        if (!NeedsStartTime(Accept(phrase, user, now, mode)))
         {
             builder.StartAt((now ?? Now).ToDateTimeOffset());
         }

@@ -16,13 +16,13 @@ namespace HumanCron.Cron;
 /// <param name="parser">Reads the phrase</param>
 /// <param name="dialect">What the scheduler's cron text can say</param>
 /// <param name="translate">
-/// Turns the parsed phrase into the result. It must check the floor, when there is one, against the schedule that runs.
-/// Nothing else checks it.
+/// Turns the parsed phrase into the result, for a mode. It must check the floor, when there is one, against the schedule
+/// that runs. Nothing else checks it. In relaxed mode, that is the only reason to refuse.
 /// </param>
 internal sealed class PhraseTranslator<T>(
     IScheduleParser parser,
     CronDialect dialect,
-    Func<ScheduleSpec, SuggestionTarget, MinIntervalFloor?, ParseResult<T>> translate)
+    Func<ScheduleSpec, TranslationMode, SuggestionTarget, MinIntervalFloor?, ParseResult<T>> translate)
 {
     public ParseResult<T> Translate(string phrase, ScheduleParserOptions options)
     {
@@ -40,10 +40,11 @@ internal sealed class PhraseTranslator<T>(
     }
 
     /// <summary>
-    /// For schedules that were not written as a phrase, such as those of the fluent builder
+    /// For schedules that were not written as a phrase, such as those of the fluent builder. Always strict, because their
+    /// callers cannot see warnings.
     /// </summary>
     public ParseResult<T> Translate(ScheduleSpec spec) =>
-        translate(spec, CreateTarget(new ScheduleParserOptions { TimeZone = spec.TimeZone }), null);
+        translate(spec, TranslationMode.Strict, CreateTarget(new ScheduleParserOptions { TimeZone = spec.TimeZone }), null);
 
     /// <summary>
     /// A suggestion must work in the same zones and above the same floor. It is checked by converting it,
@@ -66,7 +67,7 @@ internal sealed class PhraseTranslator<T>(
             return new ParseResult<T>.Error(error.Message, error.Reason, error.Exception);
         }
 
-        var result = translate(parsed.Value, target, floor);
+        var result = translate(parsed.Value, options.Mode, target, floor);
         return result is ParseResult<T>.Success success
             ? success with { Warnings = [.. parsed.Warnings.Concat(success.Warnings).Distinct()] }
             : result;

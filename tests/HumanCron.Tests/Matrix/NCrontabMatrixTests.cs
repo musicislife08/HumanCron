@@ -1,5 +1,4 @@
 using HumanCron.Models;
-using HumanCron.Parsing;
 using HumanCron.Tests.Converters;
 using HumanCron.Tests.Cron;
 using HumanCron.Tests.Engines;
@@ -52,9 +51,8 @@ public partial class NCrontabMatrixTests
         Assert.That(NCrontabConverting.Accept(phrase).Value, Is.EqualTo(cron));
 
     [Test]
-    public void WhatNCrontabLacks_IsRefused(
-        [ValueSource(nameof(RefusedPhrases))] string phrase, [Values] TranslationMode mode) =>
-        Assert.That(NCrontabConverting.Refuse(phrase, mode: mode), Does.Contain("NCrontab"));
+    public void WhatNCrontabLacks_IsRefused([ValueSource(nameof(RefusedPhrases))] string phrase) =>
+        Assert.That(NCrontabConverting.Refuse(phrase), Does.Contain("NCrontab"));
 
     [TestCaseSource(typeof(PhraseRows), nameof(PhraseRows.ExactOrRefused))]
     public void Undocumented_IsExactOrRefused(string phrase, string cron, string _)

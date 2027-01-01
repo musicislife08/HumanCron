@@ -7,18 +7,16 @@ using HumanCron.Parsing;
 using HumanCron.Utilities;
 using HumanCron.Validation;
 using NodaTime;
-using Quartz;
 using System;
 using System.Linq;
-using CronModelBuilder = HumanCron.Cron.CronScheduleBuilder;
 using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
-using QuartzCronScheduleBuilder = Quartz.CronScheduleBuilder;
 
 namespace HumanCron.Quartz;
 
 /// <summary>
 /// Chooses the first kind of Quartz schedule that runs exactly when a phrase says: cron, then a recurrence rule for
-/// uneven days, weeks, months and years, then a calendar interval for uneven seconds, minutes and hours
+/// uneven days, weeks, months and years, then a calendar interval for uneven seconds, minutes and hours. In relaxed mode,
+/// <see cref="QuartzRelaxer"/> chooses the closest one.
 /// </summary>
 internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
 {
@@ -44,7 +42,27 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
     internal PhraseTranslator<QuartzSchedulePlan> CreateTranslator(IScheduleParser parser) =>
         new(parser, CronDialect.Quartz, Build);
 
-    private ParseResult<QuartzSchedulePlan> Build(ScheduleSpec spec, SuggestionTarget target, MinIntervalFloor? floor)
+    private ParseResult<QuartzSchedulePlan> Build(ScheduleSpec spec, TranslationMode mode, SuggestionTarget target, MinIntervalFloor? floor)
+    {
+        var now = _clock.GetCurrentInstant().InZone(spec.TimeZone);
+        if (mode == TranslationMode.Relaxed)
+        {
+            var relaxed = QuartzRelaxer.Relax(spec, now);
+            return CheckFloor(
+                relaxed.Plan with { Warnings = [.. relaxed.Adjustment.Warnings, .. relaxed.Plan.Warnings] }, floor, relaxed.Adjustment);
+        }
+
+        var result = BuildExact(spec, now, target);
+        return result is ParseResult<QuartzSchedulePlan>.Success exact ? CheckFloor(exact, floor) : result;
+    }
+
+    private static ParseResult<QuartzSchedulePlan> CheckFloor(
+        ParseResult<QuartzSchedulePlan>.Success plan, MinIntervalFloor? floor, Adjustment? adjustment = null) =>
+        floor?.FindViolation(plan.Value.ShortestGap(), adjustment) is { } violation
+            ? new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval)
+            : plan;
+
+    private static ParseResult<QuartzSchedulePlan> BuildExact(ScheduleSpec spec, ZonedDateTime now, SuggestionTarget target)
     {
         if (!TimeZoneConverter.TryToTimeZoneInfo(spec.TimeZone, out _))
         {
@@ -53,16 +71,11 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
                 "Use a named time zone such as 'America/New_York'.");
         }
 
-        var now = _clock.GetCurrentInstant().InZone(spec.TimeZone);
         var largest = IntervalUnits.InLargestUnit(spec);
-
-        // "every 7 days on monday" is every Monday
-        var simplified = largest is { Unit: IntervalUnit.Weeks, Interval: 1 } && DayRuleReader.OfWeek(spec).Count > 0
-            ? largest
-            : IntervalUnits.Simplify(spec);
+        var simplified = Simplify(spec);
         if (CompileRules.IsEven(simplified))
         {
-            return BuildCron(simplified, now, target, floor);
+            return BuildCron(simplified, now, target);
         }
 
         if ((CompileRules.FindContradiction(spec, target) ?? CompileRules.FindContradiction(largest, target)) is { } contradiction)
@@ -70,23 +83,35 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
             return Refuse(CronScheduleCompiler.Explain(contradiction, spec, target));
         }
 
-        if (FindUnusableYear(spec.Year, now) is { } year)
+        if (QuartzPlanner.FindUnusableYear(spec.Year, now) is { } year)
         {
-            return Refuse(year);
+            return RefuseYear(year);
         }
 
-        if (ApproximateYears(largest) > FittingTimes.YearsAhead)
+        if (QuartzPlanner.IsTooLong(largest))
         {
-            return RefuseSingleRun(spec);
+            return Refuse(QuartzPlanner.DescribeSingleRun(spec));
         }
 
-        return largest.Unit < IntervalUnit.Days
-            ? BuildCalendarInterval(spec, largest, now, target, floor)
-            : BuildRecurrence(spec, largest, now, target, floor);
+        if (largest.Unit >= IntervalUnit.Days)
+        {
+            return BuildRecurrence(spec, largest, now, target);
+        }
+
+        return QuartzCalendarIntervalBuilder.FindProblem(spec) is { } problem
+            ? Refuse(CronScheduleCompiler.Explain(problem, spec, target))
+            : QuartzPlanner.PlanInterval(spec, now, spec.TimeZone);
     }
 
-    private static ParseResult<QuartzSchedulePlan> BuildCron(
-        ScheduleSpec spec, ZonedDateTime now, SuggestionTarget target, MinIntervalFloor? floor)
+    /// <summary>
+    /// "every 120 minutes" is every 2 hours, and "every 7 days on monday" is every Monday
+    /// </summary>
+    internal static ScheduleSpec Simplify(ScheduleSpec spec) =>
+        IntervalUnits.InLargestUnit(spec) is { Unit: IntervalUnit.Weeks, Interval: 1 } weekly && DayRuleReader.OfWeek(spec).Count > 0
+            ? weekly
+            : IntervalUnits.Simplify(spec);
+
+    private static ParseResult<QuartzSchedulePlan> BuildCron(ScheduleSpec spec, ZonedDateTime now, SuggestionTarget target)
     {
         var compileResult = CronScheduleCompiler.Compile(spec, target);
         if (compileResult is not ParseResult<CronSchedule>.Success compiled)
@@ -96,34 +121,18 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
         }
 
         var schedule = compiled.Value.RunBy(CronDialect.Quartz);
-        if (FindUnusableYear(schedule.Year, now) is { } year)
+        if (QuartzPlanner.FindUnusableYear(schedule.Year, now) is { } year)
         {
-            return Refuse(year);
+            return RefuseYear(year);
         }
 
-        if (schedule.Year is { } lastYear && FittingTimes.FindNext(schedule, now) is null)
-        {
-            return RefuseRestOfYear(lastYear);
-        }
-
-        if (floor?.FindViolation(TightestGapCalculator.Calculate(schedule)) is { } violation)
-        {
-            return new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval);
-        }
-
-        var renderResult = CronRenderer.Render(schedule, CronDialect.Quartz);
-        if (renderResult is not ParseResult<string>.Success rendered)
-        {
-            var error = (ParseResult<string>.Error)renderResult;
-            return new ParseResult<QuartzSchedulePlan>.Error(error.Message, error.Reason, error.Exception);
-        }
-
-        var builder = QuartzCronScheduleBuilder.Create(rendered.Value).InTimeZone(TimeZoneConverter.ToTimeZoneInfo(spec.TimeZone));
-        return Accept(builder, null, SkippedDateDetector.Detect(schedule, CronDialect.Quartz));
+        return schedule.Year is { } lastYear && FittingTimes.FindNext(schedule, now) is null
+            ? RefuseYear(QuartzPlanner.DescribeRestOfYear(lastYear))
+            : QuartzPlanner.PlanCron(schedule, spec.TimeZone);
     }
 
     private static ParseResult<QuartzSchedulePlan> BuildRecurrence(
-        ScheduleSpec spec, ScheduleSpec largest, ZonedDateTime now, SuggestionTarget target, MinIntervalFloor? floor)
+        ScheduleSpec spec, ScheduleSpec largest, ZonedDateTime now, SuggestionTarget target)
     {
         var recurrence = QuartzRecurrence.Create(largest);
         if ((QuartzRecurrenceBuilder.FindProblem(spec, recurrence) ??
@@ -134,94 +143,16 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
 
         if (recurrence.FindFirstRun(now) is not { } firstRun)
         {
-            return spec.Year is { } year ? RefuseRestOfYear(year) : RefuseSingleRun(spec);
+            return spec.Year is { } year ? RefuseYear(QuartzPlanner.DescribeRestOfYear(year)) : Refuse(QuartzPlanner.DescribeSingleRun(spec));
         }
 
-        // Quartz fails when it looks for the next run and finds none. An end of the year prevents that.
-        var dates = recurrence.Dates(firstRun.Date);
-        if (spec.Year is null && !dates.Skip(1).Any())
-        {
-            return RefuseSingleRun(spec);
-        }
-
-        if (floor?.FindViolation(recurrence.ShortestGap(firstRun.Date)) is { } violation)
-        {
-            return new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval);
-        }
-
-        return Accept(
-            QuartzRecurrenceBuilder.Build(recurrence, spec.TimeZone),
-            recurrence.NamesStart ? recurrence.StartFor(firstRun, spec.TimeZone) : null,
-            SkippedDateDetector.Detect(recurrence.Fitting, CronDialect.Quartz, recurrence.ReachedMonths(firstRun.Date)));
+        return recurrence.RunsOnce(firstRun.Date)
+            ? Refuse(QuartzPlanner.DescribeSingleRun(spec))
+            : QuartzPlanner.PlanRecurrence(recurrence, firstRun, now, spec.TimeZone);
     }
 
-    private static ParseResult<QuartzSchedulePlan> BuildCalendarInterval(
-        ScheduleSpec spec, ScheduleSpec largest, ZonedDateTime now, SuggestionTarget target, MinIntervalFloor? floor)
-    {
-        if (QuartzCalendarIntervalBuilder.FindProblem(spec) is { } problem)
-        {
-            return Refuse(CronScheduleCompiler.Explain(problem, spec, target));
-        }
-
-        if (floor?.FindViolation(QuartzCalendarIntervalBuilder.Gap(largest)) is { } violation)
-        {
-            return new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval);
-        }
-
-        Instant? start = null;
-        if (spec.TimeOfDay is not null)
-        {
-            var everyDayAtThatTime = CronModelBuilder.Build(
-                new ScheduleSpec { Interval = 1, Unit = IntervalUnit.Days, TimeOfDay = spec.TimeOfDay, TimeZone = spec.TimeZone });
-            start = FittingTimes.FindNext(everyDayAtThatTime, now, mustExist: true)?.InZoneLeniently(spec.TimeZone).ToInstant();
-        }
-
-        return Accept(QuartzCalendarIntervalBuilder.Build(largest), start, null);
-    }
-
-    /// <summary>
-    /// A year that has passed, or that Quartz does not accept yet
-    /// </summary>
-    private static string? FindUnusableYear(int? year, ZonedDateTime now)
-    {
-        if (year is null)
-        {
-            return null;
-        }
-
-        if (year < now.Year)
-        {
-            return $"The year {year} has passed, so this would never run.";
-        }
-
-        return CronExpression.TryParse($"0 0 0 1 1 ? {year}", out _)
-            ? null
-            : $"Quartz cannot plan as far ahead as the year {year}, so this would never run.";
-    }
-
-    private static double ApproximateYears(ScheduleSpec spec) => spec.Interval * spec.Unit switch
-    {
-        IntervalUnit.Seconds => 1 / (365.25 * 86400),
-        IntervalUnit.Minutes => 1 / (365.25 * 1440),
-        IntervalUnit.Hours => 1 / (365.25 * 24),
-        IntervalUnit.Days => 1 / 365.25,
-        IntervalUnit.Weeks => 7 / 365.25,
-        IntervalUnit.Months => 1 / 12d,
-        _ => 1
-    };
-
-    private static ParseResult<QuartzSchedulePlan> Accept(IScheduleBuilder schedule, Instant? start, ParseWarning? warning) =>
-        new ParseResult<QuartzSchedulePlan>.Success(new QuartzSchedulePlan(schedule, start?.ToDateTimeOffset()))
-        {
-            Warnings = warning is null ? [] : [warning]
-        };
+    private static ParseResult<QuartzSchedulePlan> RefuseYear(string reason) => Refuse($"{reason}, so this would never run.");
 
     private static ParseResult<QuartzSchedulePlan> Refuse(string message) =>
         new ParseResult<QuartzSchedulePlan>.Error(message, ParseErrorReason.NotSupportedByTarget);
-
-    private static ParseResult<QuartzSchedulePlan> RefuseRestOfYear(int year) =>
-        Refuse($"No time is left in {year} that fits this schedule, so this would never run.");
-
-    private static ParseResult<QuartzSchedulePlan> RefuseSingleRun(ScheduleSpec spec) =>
-        Refuse($"Quartz plans about {FittingTimes.YearsAhead} years ahead, so \"{PhraseWriter.Write(spec)}\" would run only once.");
 }

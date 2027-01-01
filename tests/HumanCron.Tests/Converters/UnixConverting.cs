@@ -28,9 +28,10 @@ internal static class UnixConverting
         });
     }
 
-    public static ParseResult<string>.Success Accept(string phrase, string user = "UTC", string server = "UTC", Instant? now = null)
+    public static ParseResult<string>.Success Accept(
+        string phrase, string user = "UTC", string server = "UTC", Instant? now = null, TranslationMode mode = TranslationMode.Strict)
     {
-        var result = Convert(phrase, user, server, now: now);
+        var result = Convert(phrase, user, server, mode, now: now);
 
         Assert.That(result, Is.TypeOf<ParseResult<string>.Success>(), $"'{phrase}' from {user} to {server}: {result}");
         return (ParseResult<string>.Success)result;

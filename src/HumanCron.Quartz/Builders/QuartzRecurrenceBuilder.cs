@@ -26,7 +26,6 @@ internal static class QuartzRecurrenceBuilder
     /// </summary>
     public static CompileRefusal? FindProblem(ScheduleSpec spec, QuartzRecurrence recurrence)
     {
-        var schedule = recurrence.Fitting;
         var interval = PhraseWriter.Interval(spec);
         var day = PhraseWriter.Day(spec);
         if (recurrence.Unit == IntervalUnit.Days && (day ?? On(PhraseWriter.Weekdays(spec))) is { } sameChoice)
@@ -35,17 +34,25 @@ internal static class QuartzRecurrenceBuilder
                 $"Quartz cannot combine \"{interval}\" with \"{sameChoice}\", because both say which day to run.");
         }
 
+        return FindUnusableDay(recurrence) is { } reason
+            ? IntervalAdvice.RefuseCombination(spec, $"Quartz cannot combine \"{interval}\" with \"{day}\"{reason}.")
+            : null;
+    }
+
+    /// <summary>
+    /// Why a rule has no words for the day, to follow its name, which can be empty. Null when it has.
+    /// </summary>
+    public static string? FindUnusableDay(QuartzRecurrence recurrence)
+    {
+        var schedule = recurrence.Fitting;
         var usesPosition = IsFirstWeekday(schedule.Day) || IsLastWeekday(schedule.Day);
-        var reason = schedule.Day switch
+        return schedule.Day switch
         {
             NearestWeekday when !usesPosition => "",
             _ when usesPosition && recurrence.Unit == IntervalUnit.Years && schedule.Months.Values(1, 12).Count > 1 => " in more than one month",
             _ when usesPosition && RunsPerDay(schedule) > MaxPositions => $" and more than {MaxPositions} runs on that day",
             _ => null
         };
-        return reason is null
-            ? null
-            : IntervalAdvice.RefuseCombination(spec, $"Quartz cannot combine \"{interval}\" with \"{day}\"{reason}.");
     }
 
     public static RecurrenceScheduleBuilder Build(QuartzRecurrence recurrence, DateTimeZone zone) =>
@@ -96,7 +103,11 @@ internal static class QuartzRecurrenceBuilder
     {
         DaysOfMonth days => $"BYMONTHDAY={List(days.Days, 1, 31)}",
         LastDay last => $"BYMONTHDAY=-{last.DaysBefore + 1}",
-        DaysOfWeek weekdays => $"BYDAY={string.Join(',', weekdays.Days.Select(Name))}",
+        DaysAndLastDay days => $"BYMONTHDAY={string.Join(',', days.Days)},-1",
+        // A date and a weekday must both match
+        WeekdaysOnDates both => $"BYMONTHDAY={List(both.Dates.Days, 1, 31)};BYDAY={Names(both.Weekdays)}",
+        WeekdaysInWeeks weeks => $"BYMONTHDAY={string.Join(',', weeks.DaysOfMonth)};BYDAY={Names(weeks.Days)}",
+        DaysOfWeek weekdays => $"BYDAY={Names(weekdays.Days)}",
         NthWeekday nth => $"BYDAY={nth.Nth}{Name(nth.Day)}",
         LastDayOfWeek last => $"BYDAY=-1{Name(last.Day)}",
         // A position counts runs, not days, so it covers every run of the first or last weekday
@@ -122,6 +133,8 @@ internal static class QuartzRecurrenceBuilder
         schedule.Hours.Values(0, 23).Count * schedule.Minutes.Values(0, 59).Count * schedule.Seconds.Values(0, 59).Count;
 
     private static string List(CronField field, int min, int max) => string.Join(',', field.Values(min, max));
+
+    private static string Names(IEnumerable<DayOfWeek> days) => string.Join(',', days.Select(Name));
 
     private static string Name(DayOfWeek day) => day.ToString()[..2].ToUpperInvariant();
 

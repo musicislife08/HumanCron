@@ -313,7 +313,7 @@ internal static class IntervalRelaxer
         var limits = asked.Unit <= IntervalUnit.Weeks ? PhraseWriter.Limits(asked with { Year = null }) : null;
         var what = limits is null ? PhraseWriter.Interval(asked) : $"{PhraseWriter.Interval(asked)} {NameTimes(asked, limits)}";
 
-        return $"{dialect.Name} cannot run {PhraseText.Capitalize(WithoutEachMonth(what))}{Reason(asked, dialect)}.";
+        return $"{dialect.Name} cannot run {PhraseText.Capitalize(WithoutEachMonth(what))}{Reason(asked, limits is not null, dialect)}.";
     }
 
     /// <summary>
@@ -332,7 +332,7 @@ internal static class IntervalRelaxer
     /// </summary>
     public static string WithoutEachMonth(string text) => text.Replace(" of each month", "", StringComparison.Ordinal);
 
-    private static string Reason(ScheduleSpec asked, CronDialect dialect)
+    private static string Reason(ScheduleSpec asked, bool hasLimits, CronDialect dialect)
     {
         var simplest = IntervalUnits.InLargestUnit(asked);
         return simplest switch
@@ -342,6 +342,8 @@ internal static class IntervalRelaxer
             { Unit: IntervalUnit.Weeks, Interval: 1 } => ", because it counts weeks by their weekday and none is named",
             _ when SkipsChosenValues(simplest) && CompileRules.IsEven(simplest) =>
                 $", because it cannot leave out a named {(simplest.Unit == IntervalUnit.Hours ? "hour" : "minute")}",
+            _ when dialect.RunsUnevenIntervals && !CompileRules.IsEven(simplest) =>
+                hasLimits ? ", because it can run this interval only without such limits" : "",
             _ when simplest.Unit == IntervalUnit.Days || !CompileRules.IsEven(simplest) => $", because {IntervalAdvice.Reason(simplest.Unit)}",
             _ => ""
         };

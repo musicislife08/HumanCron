@@ -27,20 +27,19 @@ internal static class ScheduleRelaxer
         var window = WindowRelaxer.Relax(draft, dialect);
         var day = DayRelaxer.Relax(window.Schedule, dialect);
         var schedule = window.Schedule with { Day = day.Rule };
+        var namesMidnight = spec.TimeOfDay is not null;
 
         if (CronScheduleCompiler.Compile(spec) is ParseResult<CronSchedule>.Success(var exact) && schedule.HasSameFireTimes(exact))
         {
-            return new RelaxedSchedule(schedule, []);
+            return new RelaxedSchedule(schedule, [], namesMidnight);
         }
 
-        var runs = ScheduleDescription.Describe(schedule, namesMidnight: spec.TimeOfDay is not null);
         var years = withoutYear.Problems.Count;
         string?[] problems =
         [
             .. draft.Problems.Take(years), ClauseRelaxer.DescribeWeekdayInRange(spec, schedule, dialect), .. draft.Problems.Skip(years), window.Problem, day.Problem
         ];
 
-        return new RelaxedSchedule(schedule, problems.OfType<string>()
-            .Select(problem => new ParseWarning(ParseWarningKind.Adjusted, $"{problem} This runs {runs}.")).ToList());
+        return new RelaxedSchedule(schedule, problems.OfType<string>().ToList(), namesMidnight);
     }
 }

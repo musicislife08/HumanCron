@@ -87,7 +87,9 @@ internal static class SkippedDateDetector
     {
         // No month has a 5th Monday in every year, but all months of one given year can have it.
         var months = reached?.Select(month => month.Month).Distinct().ToList() ?? schedule.Months.Values(1, 12);
-        if (nth.Nth < 5 || reached?.All(month => nth.DaysIn(month.Year, month.Month).Count > 0) == true || (schedule.Year is not null && schedule.SampleDates().Count() == months.Count))
+        var allHaveIt = reached?.All(month => nth.DaysIn(month.Year, month.Month).Count > 0)
+                        ?? (schedule.Year is not null && schedule.SampleDates().Count() == months.Count);
+        if (nth.Nth < 5 || allHaveIt)
         {
             return null;
         }

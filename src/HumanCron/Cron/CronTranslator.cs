@@ -1,17 +1,19 @@
 using HumanCron.Abstractions;
+using HumanCron.Cron.Relaxed;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
 using HumanCron.Validation;
 using NodaTime;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace HumanCron.Cron;
 
 /// <summary>
-/// Turns a phrase into the cron text of a scheduler. The result runs exactly when the phrase says, or there is an
-/// error. Only the dialect differs between schedulers, and whether they store a time zone.
+/// Turns a phrase into the cron text of a scheduler. In strict mode the result runs exactly when the phrase says, or there
+/// is an error. In relaxed mode it is the closest schedule, with a warning for each change. Only the dialect differs between schedulers, and whether they store a time zone.
 /// </summary>
 internal sealed class CronTranslator
 {
@@ -46,7 +48,29 @@ internal sealed class CronTranslator
     /// </summary>
     public ParseResult<string> Translate(ScheduleSpec spec) => _translator.Translate(spec);
 
-    private ParseResult<string> Translate(ScheduleSpec spec, SuggestionTarget target, MinIntervalFloor? floor)
+    private ParseResult<string> Translate(ScheduleSpec spec, TranslationMode mode, SuggestionTarget target, MinIntervalFloor? floor) =>
+        mode == TranslationMode.Relaxed ? TranslateRelaxed(spec, floor) : TranslateStrict(spec, target, floor);
+
+    /// <summary>
+    /// The only reason to refuse is a schedule below the floor, which is checked in the form that runs in the end
+    /// </summary>
+    private ParseResult<string> TranslateRelaxed(ScheduleSpec spec, MinIntervalFloor? floor)
+    {
+        var relaxed = ScheduleRelaxer.Relax(spec, _dialect);
+        var runTimeZone = _serverTimeZone ?? spec.TimeZone;
+        var now = _clock.GetCurrentInstant();
+        var moved = CronZoneShifter.ShiftToNearest(relaxed.Schedule, spec.TimeZone, runTimeZone, now, _dialect);
+        var adjustment = new Adjustment(
+            [.. relaxed.Problems, .. moved.Problems], ScheduleDescription.Describe(moved.ForUser, relaxed.NamesMidnight, moved.Late));
+
+        return floor?.FindViolation(TightestGapCalculator.Calculate(moved.OnServer), adjustment) is { } violation
+            ? new ParseResult<string>.Error(violation, ParseErrorReason.BelowMinInterval)
+            : Render(
+                moved.OnServer, adjustment.Warnings, SkippedDateDetector.Detect(moved.ForUser, _dialect),
+                ClockChangeDetector.Detect(moved.ForUser, spec.TimeZone, runTimeZone, now, moved.Late));
+    }
+
+    private ParseResult<string> TranslateStrict(ScheduleSpec spec, SuggestionTarget target, MinIntervalFloor? floor)
     {
         // Step 1: Compile to exactly when it runs
         var compileResult = CronScheduleCompiler.Compile(spec, target);
@@ -78,18 +102,14 @@ internal sealed class CronTranslator
         }
 
         var shifted = ((ParseResult<CronSchedule>.Success)shiftResult).Value;
-        if (CronRenderer.Render(shifted, _dialect) is not ParseResult<string>.Success rendered)
-        {
-            throw new InvalidOperationException("A supported schedule stays supported in another time zone.");
-        }
 
         // Dates and times in warnings are the user's own, so they describe the schedule before the move.
-        ParseWarning?[] found =
-        [
-            SkippedDateDetector.Detect(schedule, _dialect),
-            ClockChangeDetector.Detect(schedule, userTimeZone, runTimeZone, now)
-        ];
-
-        return rendered with { Warnings = [.. found.OfType<ParseWarning>()] };
+        return Render(
+            shifted, [], SkippedDateDetector.Detect(schedule, _dialect), ClockChangeDetector.Detect(schedule, userTimeZone, runTimeZone, now));
     }
+
+    private ParseResult<string> Render(CronSchedule onServer, IReadOnlyList<ParseWarning> adjusted, params ParseWarning?[] others) =>
+        CronRenderer.Render(onServer, _dialect) is ParseResult<string>.Success rendered
+            ? rendered with { Warnings = [.. adjusted, .. others.OfType<ParseWarning>()] }
+            : throw new InvalidOperationException("A supported schedule stays supported in another time zone.");
 }

@@ -1,6 +1,5 @@
 using HumanCron.Cron;
 using HumanCron.Models;
-using HumanCron.Parsing;
 using HumanCron.Tests.Converters;
 using HumanCron.Tests.Cron;
 using HumanCron.Tests.Engines;
@@ -74,11 +73,11 @@ public class QuartzMatrixTests
         QuartzConverting.Refuse(phrase, ParseErrorReason.NotUnderstood);
 
     [Test]
-    public void PhrasesNoTargetCanRun_AreRefused([Values] TranslationMode mode)
+    public void PhrasesNoTargetCanRun_AreRefused()
     {
         foreach (var row in PhraseRows.NotSupportedByTarget)
         {
-            Assert.That(QuartzConverting.Refuse(row[0], mode: mode), Does.Contain(row[1]).And.Contain("Quartz"));
+            Assert.That(QuartzConverting.Refuse(row[0]), Does.Contain(row[1]).And.Contain("Quartz"));
         }
     }
 

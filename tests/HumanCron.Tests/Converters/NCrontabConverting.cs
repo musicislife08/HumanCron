@@ -28,9 +28,10 @@ internal static class NCrontabConverting
         });
     }
 
-    public static ParseResult<string>.Success Accept(string phrase, string user = "UTC", string server = "UTC")
+    public static ParseResult<string>.Success Accept(
+        string phrase, string user = "UTC", string server = "UTC", TranslationMode mode = TranslationMode.Strict)
     {
-        var result = Convert(phrase, user, server);
+        var result = Convert(phrase, user, server, mode);
 
         Assert.That(result, Is.TypeOf<ParseResult<string>.Success>(), $"'{phrase}' from {user} to {server}: {result}");
         return (ParseResult<string>.Success)result;

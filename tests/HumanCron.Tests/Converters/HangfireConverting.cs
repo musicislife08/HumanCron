@@ -20,9 +20,9 @@ internal static class HangfireConverting
             TimeZone = DateTimeZoneProviders.Tzdb[user], Mode = mode, MinInterval = minInterval
         });
 
-    public static ParseResult<string>.Success Accept(string phrase, string user = "UTC")
+    public static ParseResult<string>.Success Accept(string phrase, string user = "UTC", TranslationMode mode = TranslationMode.Strict)
     {
-        var result = Convert(phrase, user);
+        var result = Convert(phrase, user, mode);
 
         Assert.That(result, Is.TypeOf<ParseResult<string>.Success>(), $"'{phrase}' from {user}: {result}");
         return (ParseResult<string>.Success)result;

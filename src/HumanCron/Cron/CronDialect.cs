@@ -52,4 +52,14 @@ internal sealed record CronDialect(
         "Quartz", SecondsField.Required, HasYear: true, HasSpecialDays: true, BothDayFieldsMatch: false,
         WeekdayStyle.QuartzNames, UsesQuestionMark: true, MovesMissingDayToLastWeekday: true, LastDayInList: true,
         RunsUnevenIntervals: true);
+
+    /// <summary>
+    /// What Quartz can run with either cron text or a recurrence rule. A rule can combine dates with weekdays.
+    /// </summary>
+    public static readonly CronDialect QuartzWithRules = Quartz with { BothDayFieldsMatch = true };
+
+    /// <summary>
+    /// Quartz when only its cron text can be used
+    /// </summary>
+    public static readonly CronDialect QuartzCronOnly = Quartz with { Name = "Quartz cron", RunsUnevenIntervals = false };
 }

@@ -1,5 +1,4 @@
 using HumanCron.Models;
-using HumanCron.Parsing;
 using HumanCron.Tests.Converters;
 using HumanCron.Tests.Cron;
 using HumanCron.Tests.Engines;
@@ -47,9 +46,8 @@ public class HangfireMatrixTests
         Assert.That(HangfireConverting.Accept(phrase).Value, Is.EqualTo(cron));
 
     [Test]
-    public void WhatHangfireLacks_IsRefused(
-        [ValueSource(nameof(RefusedPhrases))] string phrase, [Values] TranslationMode mode) =>
-        Assert.That(HangfireConverting.Refuse(phrase, mode: mode), Does.Contain("Hangfire"));
+    public void WhatHangfireLacks_IsRefused([ValueSource(nameof(RefusedPhrases))] string phrase) =>
+        Assert.That(HangfireConverting.Refuse(phrase), Does.Contain("Hangfire"));
 
     [TestCaseSource(typeof(PhraseRows), nameof(PhraseRows.ExactOrRefused))]
     public void Undocumented_IsExactOrRefused(string phrase, string cron, string _)

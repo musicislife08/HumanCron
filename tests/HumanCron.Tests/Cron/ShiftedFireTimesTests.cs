@@ -7,7 +7,8 @@ using NodaTime;
 namespace HumanCron.Tests.Cron;
 
 /// <summary>
-/// Random schedules between random zones: what the shifter accepts must run at the same instants as before
+/// Random schedules between random zones: what the shifter accepts must run at the same instants as before, and a move to the
+/// nearest times must run when it says, on the days of the schedule
 /// </summary>
 [TestFixture]
 public class ShiftedFireTimesTests
@@ -38,6 +39,7 @@ public class ShiftedFireTimesTests
             if (CronZoneShifter.Shift(schedule, zones[0], zones[1], start, CronDialect.Unix) is not ParseResult<CronSchedule>.Success(var shifted))
             {
                 refused++;
+                CheckNearest(schedule, zones[0], zones[1], start, end);
                 continue;
             }
 
@@ -54,6 +56,23 @@ public class ShiftedFireTimesTests
 
         Assert.That(movedDays, Is.GreaterThan(SchedulesPerWindow / 20), "too few schedules changed their day");
         Assert.That(refused, Is.InRange(SchedulesPerWindow / 20, SchedulesPerWindow * 2 / 3));
+    }
+
+    private static void CheckNearest(CronSchedule schedule, DateTimeZone user, DateTimeZone server, Instant start, Instant end)
+    {
+        var moved = CronZoneShifter.ShiftToNearest(schedule, user, server, start, CronDialect.Unix);
+        var description = $"{QuartzText.Write(schedule)} in {user} became {QuartzText.Write(moved.OnServer)} in {server}: {string.Join(' ', moved.Problems)}";
+        var late = NodaTime.Duration.FromTimeSpan(moved.Late);
+
+        // Runs around the ends of the period can be on the other side of it in only one of the lists
+        var day = NodaTime.Duration.FromDays(2);
+        var inside = Instants(moved.OnServer, server, start, end).Where(run => run > start + day && run < end - day).ToList();
+        Assert.That(
+            inside, Is.EqualTo(Instants(moved.ForUser, user, start, end).Select(run => run + late).Where(run => run > start + day && run < end - day)), description);
+        Assert.That(moved.Problems, Is.Not.Empty, description);
+
+        var asked = schedule.FireDates(start.InUtc().Year - 1, end.InUtc().Year + 1).ToHashSet();
+        Assert.That(inside.Select(run => run.InZone(user).Date.ToDateOnly()).Distinct().Where(date => !asked.Contains(date)), Is.Empty, description);
     }
 
     private static List<Instant> Instants(CronSchedule schedule, DateTimeZone zone, Instant start, Instant end) =>

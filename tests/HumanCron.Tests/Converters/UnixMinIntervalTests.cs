@@ -24,9 +24,25 @@ public class UnixMinIntervalTests
         ["every 45 minutes between 0 and 59 of each hour", "30", "30 minutes"],
         ["every 59 minutes between minutes 0 and 59", "30", "30 minutes"],
         ["every 23 hours between hours 0 and 23", "120", "2 hours"],
-        ["every second", "1", "1 minute"],
         ["every day at hours 23,0", "120", "2 hours"],
     ];
+
+    /// <summary>
+    /// In strict mode the phrase counts. In relaxed mode it runs every minute, and that counts.
+    /// </summary>
+    [TestCase("every second")]
+    [TestCase("every 30 seconds")]
+    public void SecondsInRelaxedMode_AreCheckedAsTheMinutesTheyBecome(string phrase)
+    {
+        Assert.That(
+            UnixConverting.Convert(phrase, minInterval: TimeSpan.FromMinutes(1)),
+            Is.EqualTo(new ParseResult<string>.Error($"'{phrase}' runs more often than the minimum allowed interval of 1 minute", ParseErrorReason.BelowMinInterval)));
+        Assert.That(
+            UnixConverting.Convert(phrase, mode: TranslationMode.Relaxed, minInterval: TimeSpan.FromMinutes(1)), Is.TypeOf<ParseResult<string>.Success>());
+        Assert.That(
+            (UnixConverting.Convert(phrase, mode: TranslationMode.Relaxed, minInterval: TimeSpan.FromSeconds(61)) as ParseResult<string>.Error)?.Reason,
+            Is.EqualTo(ParseErrorReason.BelowMinInterval));
+    }
 
     [Test]
     public void AtTheFloor_IsAccepted([Values] TranslationMode mode)

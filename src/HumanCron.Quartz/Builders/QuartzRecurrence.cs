@@ -15,7 +15,7 @@ namespace HumanCron.Quartz;
 /// An interval of days, weeks or longer that counts from a start: a schedule that runs only in every second week, or
 /// in every fifth month
 /// </summary>
-/// <param name="Interval">2 for every second week</param>
+/// <param name="Interval">2 for every second week, or 1 when only the days need a rule</param>
 /// <param name="Unit">Days, weeks, months or years</param>
 /// <param name="Fitting">Every day and time that fits the phrase, if it ran in every week or month</param>
 /// <param name="NamesDay">Whether the phrase names the day. Otherwise it is the day of the start.</param>
@@ -26,14 +26,17 @@ namespace HumanCron.Quartz;
 internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSchedule Fitting, bool NamesDay, bool NamesStart)
 {
     /// <param name="spec">A schedule without problems of its own, in its largest unit</param>
-    public static QuartzRecurrence Create(ScheduleSpec spec)
+    public static QuartzRecurrence Create(ScheduleSpec spec) => Create(
+        spec, CronScheduleBuilder.Build(spec with { Interval = 1 }), DayRuleReader.OfMonth(spec).Concat<DayRule>(DayRuleReader.OfWeek(spec)).FirstOrDefault());
+
+    /// <param name="spec">The interval in its largest unit, and what the phrase names</param>
+    /// <param name="fitting">The schedule if it ran in every week or month</param>
+    /// <param name="day">The days that are named, or null when the phrase leaves them open</param>
+    public static QuartzRecurrence Create(ScheduleSpec spec, CronSchedule fitting, DayRule? day)
     {
         var namesMonth = spec.Month is not MonthSpecifier.None;
-        var day = DayRuleReader.OfMonth(spec).Concat<DayRule>(DayRuleReader.OfWeek(spec)).FirstOrDefault();
         var yearly = spec.Unit == IntervalUnit.Years;
-
-        var fitting = CronScheduleBuilder.Build(spec with { Interval = 1 });
-        var namesStart = spec != new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone };
+        var namesStart = day is not null || spec != new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone };
 
         // Several years fill in January and the 1st, like "every year". Without a month in the rule, a start in February
         // would never find a 31st, and Quartz fails when it finds no run.
@@ -46,17 +49,28 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
             (fitting with
             {
                 Months = namesMonth || fillsInDate ? fitting.Months : new AnyValue(),
-                Day = namesDay ? fitting.Day : new EveryDay()
+                Day = day ?? (namesDay ? fitting.Day : new EveryDay())
             }).RunBy(CronDialect.Quartz),
             namesDay,
             namesStart);
     }
 
     /// <summary>
+    /// Whether it runs at other times when it starts at another time
+    /// </summary>
+    public bool CountsFromStart => NamesStart && (Interval > 1 || !NamesDay || Fitting.Year is not null);
+
+    /// <summary>
     /// The first run after now, or null when there is none
     /// </summary>
     public LocalDateTime? FindFirstRun(ZonedDateTime now) =>
-        NamesStart ? FittingTimes.FindNext(Fitting, now, mustExist: !NamesDay) : now.LocalDateTime;
+        NamesStart ? FittingTimes.FindNext(Fitting, now, mustExist: !NamesDay || Unit == IntervalUnit.Days) : now.LocalDateTime;
+
+    /// <summary>
+    /// Whether there is no second run as far as Quartz plans ahead. Quartz fails when it looks for the next run and finds
+    /// none. The end of a year prevents that.
+    /// </summary>
+    public bool RunsOnce(LocalDate start) => Fitting.Year is null && !Dates(start).Skip(1).Any();
 
     /// <summary>
     /// The dates it runs on when it counts from the given date, as far as Quartz plans ahead
@@ -77,13 +91,15 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
             return TightestGapCalculator.Calculate(Fitting, Dates(start));
         }
 
-        // The caller decides when it starts, so every day it can start on counts
+        // The caller decides when it starts, so every day it can start on counts. Without a February 29 in 2100, 4 years from
+        // a start before it are a day shorter than all others.
         return Unit switch
         {
             IntervalUnit.Days => TimeSpan.FromDays(Interval),
             IntervalUnit.Weeks => TimeSpan.FromDays(7) * Interval,
             _ => TimeSpan.FromDays((
-                from month in Enumerable.Range(0, 48).Select(new LocalDate(2000, 1, 1).PlusMonths)
+                from firstMonth in new[] { new LocalDate(2000, 1, 1), new LocalDate(2096, 3, 1) }
+                from month in Enumerable.Range(0, 48).Select(firstMonth.PlusMonths)
                 let next = month.PlusMonths(Unit == IntervalUnit.Years ? Interval * 12 : Interval)
                 from day in Enumerable.Range(1, 31)
                 select Period.DaysBetween(WithDay(month, day), WithDay(next, day))).Min())
@@ -91,11 +107,17 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
     }
 
     /// <summary>
-    /// The months it runs in when it counts from the given date, as far as Quartz plans ahead. Each is its first day.
+    /// The months it can run in when it counts from the given date, as far as Quartz plans ahead. Each is its first day.
     /// </summary>
-    public IReadOnlyList<DateOnly> ReachedMonths(LocalDate start) => (
+    /// <param name="start">The date of the first run</param>
+    /// <param name="now">
+    /// The current date. A count of years also reaches the months before the first run that are still to come. They have no
+    /// run because they lack the day.
+    /// </param>
+    public IReadOnlyList<DateOnly> ReachedMonths(LocalDate start, LocalDate now) => (
         from count in Enumerable.Range(0, FittingTimes.YearsAhead * 12 + 1)
-        let month = new LocalDate(start.Year, start.Month, 1).PlusMonths(count)
+        let first = Unit == IntervalUnit.Years && now.Year == start.Year ? now : start
+        let month = new LocalDate(first.Year, first.Month, 1).PlusMonths(count)
         where (Fitting.Year is null || month.Year == Fitting.Year) && Fitting.Months.Values(1, 12).Contains(month.Month) &&
               (Unit is IntervalUnit.Days or IntervalUnit.Weeks || IsCounted(start, month))
         select month.ToDateOnly()).ToList();
@@ -138,7 +160,7 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
         IntervalUnit.Weeks => StartOfWeek(date).PlusWeeks(-Interval).PlusDays(6),
         IntervalUnit.Months => new LocalDate(date.Year, date.Month, 1).PlusMonths(1 - Interval).PlusDays(-1),
         IntervalUnit.Years => new LocalDate(date.Year - Interval, 12, 31),
-        _ => throw new InvalidOperationException($"{Unit} never name their day, so they start at a time that exists.")
+        _ => throw new InvalidOperationException($"{Unit} always start at a time that exists.")
     };
 
     private bool IsCounted(LocalDate start, LocalDate date) => Unit switch

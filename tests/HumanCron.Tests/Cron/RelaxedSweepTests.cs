@@ -186,7 +186,7 @@ public class RelaxedSweepTests
         var cron = Relaxing.Render(relaxed.Schedule, dialect, phrase);
         var runs = RealRuns.Of(cron, dialect);
         var context = $"'{phrase}' for {dialect.Name}: {cron} | {messages}";
-        foreach (var clause in asked.Clauses.Where(clause => !Holds(clause, asked, runs) && !IsNamed(clause, messages)))
+        foreach (var clause in asked.Clauses.Where(clause => !Holds(clause, asked, runs) && !clause.IsNamedIn(messages)))
         {
             yield return $"nothing says that \"{clause.Text}\" is lost: {context}";
         }
@@ -318,9 +318,6 @@ public class RelaxedSweepTests
                                        (runs.Times.Contains(end) || asked.Days * 24 >= 1 || asked.Minutes?.Contains(0) == false))) &&
         // "at 9am at minutes 0,30" is in the hour of 9am
         (clause.Time is not { } start || runs.Times.Contains(start) || (asked.Minutes is not null && runs.Times.Any(time => time.Hour == start.Hour)));
-
-    private static bool IsNamed(AskedClause clause, string messages) =>
-        clause.Names.Any(name => messages.Contains(name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Whether it runs in every chosen minute, hour, day, week, month or year, or evenly every few of them
