@@ -32,6 +32,7 @@ internal sealed class CronFieldReader(CronDialect dialect, CronSyntax syntax)
 
         List<int> values = [];
         var isOpen = false;
+        ParseResult<CronFieldValues>? surprise = null;
         foreach (var item in items)
         {
             if (item.StartsWith('?') || (item.StartsWith('*') && !syntax.HasStarInLists))
@@ -42,14 +43,20 @@ internal sealed class CronFieldReader(CronDialect dialect, CronSyntax syntax)
             var result = ReadItem(item, range);
             if (result is not ParseResult<CronFieldValues>.Success(var read))
             {
-                return result;
+                if (result is ParseResult<CronFieldValues>.Error { Reason: ParseErrorReason.NotUnderstood })
+                {
+                    return result;
+                }
+
+                surprise ??= result; // another value can still be invalid
+                continue;
             }
 
             values.AddRange(InWrittenOrder(read.Values, range));
             isOpen |= read.IsOpen;
         }
 
-        return Accept(isOpen ? Everything : new CronFieldValues(new ValueList(values), IsOpen: false));
+        return surprise ?? Accept(isOpen ? Everything : new CronFieldValues(new ValueList(values), IsOpen: false));
     }
 
     private static IReadOnlyList<int> InWrittenOrder(CronField field, CronFieldRange range) =>
@@ -99,8 +106,27 @@ internal sealed class CronFieldReader(CronDialect dialect, CronSyntax syntax)
         var end = ReadValue(ends[^1], range);
         return ends.Length > 2 || start is null || end is null || (syntax.RefusesMixedRanges && char.IsAsciiDigit(ends[0][0]) != char.IsAsciiDigit(ends[^1][0]))
             ? Invalid($"{range.Name} must be {range.Min}-{range.Max}, got: {MessageText.Shorten(item)}")
-            : ends.Length == 1 ? ReadSingle(item, start.Value, step, range)
-            : ReadRange(item, start.Value, end.Value, step ?? 1, range);
+            : CheckVersions(
+                item, step, range, ends.Length == 1 ? ReadSingle(item, start.Value, step, range) : ReadRange(item, start.Value, end.Value, step ?? 1, range));
+    }
+
+    /// <summary>
+    /// Refuses a step behind a name where versions of the scheduler run it at different times, and says how to write the days or months without it
+    /// </summary>
+    private ParseResult<CronFieldValues> CheckVersions(string item, int? step, CronFieldRange range, ParseResult<CronFieldValues> result)
+    {
+        // Ignoring the step of "MON-FRI/1" changes nothing
+        if (!syntax.DiffersBetweenVersions || step is null || (step == 1 && item.Contains('-')) || !char.IsAsciiLetter(item[0]) || result is not ParseResult<CronFieldValues>.Success(var read))
+        {
+            return result;
+        }
+
+        var names = InWrittenOrder(read.Values, range).Select(value => range.Names[value - range.Min][..3].ToUpperInvariant()).ToList();
+        var instead = names.Count == 1 ? $"Write \"{names[0]}\" instead."
+            : step == 1 ? $"Write \"{names[0]}-{names[^1]}\" instead."
+            : $"To run on every {PhraseText.Ordinal(step.Value)} of them, write \"{string.Join(',', names)}\" instead.";
+        return Surprising(
+            $"Versions of {dialect.Name} run \"{MessageText.Shorten(item)}\" differently, because some ignore or refuse a step behind a name. {instead}");
     }
 
     private ParseResult<CronFieldValues> ReadSingle(string item, int value, int? step, CronFieldRange range) =>

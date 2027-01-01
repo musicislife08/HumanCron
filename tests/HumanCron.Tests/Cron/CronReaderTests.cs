@@ -2,6 +2,7 @@ using HumanCron.Cron;
 using HumanCron.Models;
 using HumanCron.Tests.Engines;
 using NodaTime;
+using System.Text.RegularExpressions;
 
 namespace HumanCron.Tests.Cron;
 
@@ -10,7 +11,7 @@ namespace HumanCron.Tests.Cron;
 /// Hangfire read the same way runs in Hangfire's.
 /// </summary>
 [TestFixture]
-public class CronReaderTests
+public partial class CronReaderTests
 {
     private const int Runs = 20;
 
@@ -81,10 +82,10 @@ public class CronReaderTests
     private static readonly string[] QuartzOnly =
     [
         "0 0 9 ? * 1", "0 0 9 ? * 7", "0 0 9 ? * 1-7", "0 0 9 ? * fri-mon", "0 0 9 ? * 6-2", "0 0 9 ? * 6-2/2", "0 0 9 ? * 5-2/3", "0 0 9 ? * 1/2", "0 0 9 ? * 3/4",
-        "0 0 9 ? * */3", "0 0 9 ? * MON-WED/2,SUN", "0 0 9 ? * *", "0 0 9 ? * ?", "0 0 9 * * *", "0 0 9 * * MON-FRI", "0 0 9 13 * *", "0 0 9 13 * FRI", "0 0 9 */2 * MON",
+        "0 0 9 ? * */3", "0 0 9 ? * 2-4/2,1", "0 0 9 ? * *", "0 0 9 ? * ?", "0 0 9 * * *", "0 0 9 * * MON-FRI", "0 0 9 13 * *", "0 0 9 13 * FRI", "0 0 9 */2 * MON",
         "0 0 9 1-31 * MON", "0 0 9 */1 * MON", "0 0 9 *,5 * MON", "0 0 9 13 * *,MON", "0 0 9 13 * 1-7", "0 0 9 L * MON", "0 0 9 13 * FRI#3", "0 0 9 L * FRIL",
         "0 0 9 L * ?", "0 0 9 L-2 * ?", "0 0 9 L-30 * ?", "0 0 9 LW * ?", "0 0 9 15W * ?", "0 0 9 31W * ?", "0 0 9 31W 2 ?", "0 0 9 1W,15W * ?", "0 0 9 20,15W * ?",
-        "0 0 9 15,L * ?", "0 0 9 L,15 * ?", "0 0 9 1-5,L * ?", "0 0 9 31,L * ?", "0 0 9 */2,L * ?", "0 0 9 L-2,L * ?", "0 0 9 15,LW * ?", "0 0 9 L,L * ?", "0 0 9 *,L * ?",
+        "0 0 9 15,L * ?", "0 0 9 L,15 * ?", "0 0 9 1-5,L * ?", "0 0 9 31,L * ?", "0 0 9 */2,L * ?", "0 0 9 L-2,L * ?", "0 0 9 15,LW * ?", "0 0 9 L,L * ?", "0 0 9 */2,15W * ?",
         "0 0 9 ? * 6#3", "0 0 9 ? * fri#3", "0 0 9 ? * 6L", "0 0 9 ? * FRIL", "0 0 9 ? * L", "0 0 22-6 * * ?", "0 45-15/10 * * * ?", "0 0 0 25-5 * ?", "0 0 0 1 NOV-FEB ?",
         "0 5/15 * * * ?", "0 */5,7 * * * ?", "0 *,7 * * * ?", "0 000 9 * * ?", "0\t0\t9\t*\t*\t?", "0 0 9 * * ? *", "0 0 9 * * ? 2027", "0 0 9 1 1 ? 2029", "0 0 0 30 2 ?"
     ];
@@ -151,11 +152,11 @@ public class CronReaderTests
         ],
         [CronDialect.Quartz] =
         [
-            "0 0 9 ? * 0", "0 0 9 ? * 8", "0 0 9 ? * sunday", "0 0 9 * JANUARY ?", "0 0 9 ? * */8", "0 0 9 L-31 * ?", "0 0 9 L-5-L * ?", "0 0 9 32W * ?", "0 0 9 10-15W * ?",
+            "0 0 9 ? * 0", "0 0 9 ? * 8", "0 0 9 ? * sunday", "0 0 9 ? * */8", "0 0 9 L-31 * ?", "0 0 9 L-5-L * ?", "0 0 9 32W * ?", "0 0 9 10-15W * ?",
             "0 0 9 ? * FRI#6", "0 0 9 ? * FRI#0", "0 0 9 ? * MON#1,FRI#3", "0 0 9 ? * MON,WED#1", "0 0 9 ? * L,MON", "0 0 9 ? * 2L,6L", "0 */90 * * * ?", "0 */60 * * * ?",
             "0 0 */24 * * ?", "0 0 0 */32 * ?", "0 */0 * * * ?", "0 5/0 * * * ?", "0 */5/5 * * * ?", "0 */ * * * ?", "0 / * * * ?", "0 60 * * * ?", "0 +5 * * * ?",
             "0\u00a00 9 * * ?", "0 0 9 1 1 ? 1969", "0 0 9 1 1 ? ?", "0 0 9 * *", "0 0 9 * * ? * 5", "@every_minute", "? 0 9 * * ?", "0 0 9 * ? ?", "0 0 9 *-5 * ?",
-            "0 99999999999 * * * ?", "0 0 9 ?/2 * ?", "0 0 9 ? * MON-FRI#2", "0 0 9 ? * MON#2L", "0 0 9 MON * ?", "0 0 9 5- * ?", "0 0 9 ? * L-2", "xyz */15 * * * ?", "0 */abc * * * ?", "0 0 9 * 13 ?", "0 0 9 * 0 ?",
+            "0 99999999999 * * * ?", "0 0 9 ?/2 * ?", "0 0 9 ? * MON#2L", "0 0 9 MON * ?", "0 0 9 5- * ?", "0 0 9 ? * L-2", "xyz */15 * * * ?", "0 */abc * * * ?", "0 0 9 * 13 ?", "0 0 9 * 0 ?",
             "0 0 9 * -1 ?", "0 0 9 * 1-2-3 ?", "0 0 9 * 3- ?", "0 0 9 * 1--3 ?", "0 0 9 * -3 ?", "0 0 9 * 1,abc,4 ?", "0 0 0 32 1 ?", "0 0 0 0 1 ?", "0 0 0 -1 1 ?",
             "0\u00a0*/15\u00a0*\u00a0*\u00a0*\u00a0?", "0 0 14 *", "0 0 14 * * ? * 2025", "* * * * * * * * * * * * * * * * * * * *", "0 0 9 ? * TUE-7", "0 0 9 * sep-10 ?"
         ]
@@ -197,6 +198,57 @@ public class CronReaderTests
     [TestCase("Quartz", "0 0 22-6 * * ?")]
     public void WrappedRange_KeepsTheOrderInWhichItIsWritten(string scheduler, string cron) => Assert.That(
         Accept(cron, Dialects.Single(known => known.Name == scheduler)).Hours, Is.EqualTo(new ValueList([22, 23, 0, 1, 2, 3, 4, 5, 6])));
+
+    /// <summary>
+    /// Quartz 4.0.0 reads these in another way than 4.11.0, or only one of them accepts them. Found with 400,000 random texts. The reader gives the same
+    /// answer whatever version is installed.
+    /// </summary>
+    [TestCase("0 0 9 ? * MON-FRI/2", "MON-FRI/2", "To run on every 2nd of them, write \"MON,WED,FRI\" instead.")]
+    [TestCase("0 0 9 ? * mon-wed/2,SUN", "mon-wed/2", "To run on every 2nd of them, write \"MON,WED\" instead.")]
+    [TestCase("0 0 9 ? * FRI-TUE/3", "FRI-TUE/3", "To run on every 3rd of them, write \"FRI,MON\" instead.")]
+    [TestCase("0 0 9 ? * MON/2", "MON/2", "To run on every 2nd of them, write \"MON,WED,FRI\" instead.")]
+    [TestCase("0 0 9 ? * TUE/1", "TUE/1", "Write \"TUE-SAT\" instead.")]
+    [TestCase("0 0 9 1 JAN-MAR/2 ?", "JAN-MAR/2", "To run on every 2nd of them, write \"JAN,MAR\" instead.")]
+    [TestCase("0 0 9 1 2,Aug/4 ?", "Aug/4", "To run on every 4th of them, write \"AUG,DEC\" instead.")]
+    public void Quartz_RefusesAStepBehindAName(string cron, string item, string instead) => Assert.That(
+        Refuse(cron, CronDialect.Quartz, ParseErrorReason.NotSupportedByTarget),
+        Is.EqualTo($"Versions of Quartz run \"{item}\" differently, because some ignore or refuse a step behind a name. {instead}"));
+
+    [TestCase("0 0 9 *,L * ?", "L")]
+    [TestCase("0 0 9 15,l,* * ?", "15,l")]
+    [TestCase("0 0 9 15W,*,LW * MON", "15W,LW")]
+    public void Quartz_RefusesEveryDayTogetherWithALetter(string cron, string others) => Assert.That(
+        Refuse(cron, CronDialect.Quartz, ParseErrorReason.NotSupportedByTarget),
+        Does.StartWith("Versions of Quartz run \"").And.EndWith(
+            $"\" differently. Some run every day, and others leave out the \"*\". Write \"*\" for every day, or \"{others}\" for only those days."));
+
+    // What is written instead runs at the same times, and numbers never had this problem
+    [TestCase("0 0 9 ? * MON,WED,FRI", "0 0 9 ? * 2-6/2")]
+    [TestCase("0 0 9 ? * FRI,MON", "0 0 9 ? * 6-3/3")]
+    [TestCase("0 0 9 ? * TUE-SAT", "0 0 9 ? * 3/1")]
+    [TestCase("0 0 9 1 JAN,MAR ?", "0 0 9 1 1-3/2 ?")]
+    [TestCase("0 0 9 ? * MON-FRI/1", "0 0 9 ? * 2-6")]
+    public void Quartz_ReadsTheListAndTheNumbersAlike(string list, string numbers)
+    {
+        Assert.That(RunsOf(Accept(list, CronDialect.Quartz)), Is.EqualTo(RunsOf(Accept(numbers, CronDialect.Quartz))));
+        Assert.That(RunsOf(new QuartzEngine(), list), Is.EqualTo(RunsOf(new QuartzEngine(), numbers)));
+    }
+
+    /// <summary>
+    /// Only older versions accept these. One of them ignores the "#2".
+    /// </summary>
+    [TestCase("0 0 9 * JANUARY ?")]
+    [TestCase("0 0 9 ? * MON-FRI#2")]
+    public void TextThatOnlySomeVersionsOfQuartzAccept_IsNotUnderstood(string cron) => Refuse(cron, CronDialect.Quartz, ParseErrorReason.NotUnderstood);
+
+    /// <summary>
+    /// Text that no version accepts is not valid, whatever else is in it
+    /// </summary>
+    [TestCase("0 0 9 ? * MON-FRI/2,XYZ")]
+    [TestCase("0 0 9 *,L * XYZ")]
+    [TestCase("0 0 9 *,L,99 * ?")]
+    [TestCase("0 99 9 ? * MON-FRI/2")]
+    public void InvalidText_ComesBeforeTextThatVersionsReadDifferently(string cron) => Refuse(cron, CronDialect.Quartz, ParseErrorReason.NotUnderstood);
 
     private static IEnumerable<TestCaseData> InvalidText() =>
         Invalid.SelectMany(pair => pair.Value.Select(cron => new TestCaseData(pair.Key.Name, cron)));
@@ -378,7 +430,14 @@ public class CronReaderTests
                 runs = null;
             }
 
-            return CronReader.Read(cron, dialect) switch
+            var read = CronReader.Read(cron, dialect);
+            if (dialect == CronDialect.Quartz && StepBehindAName().IsMatch(cron))
+            {
+                // The installed version cannot tell what others do
+                return read is ParseResult<CronSchedule>.Error ? null : $"read, but versions differ: {cron}";
+            }
+
+            return read switch
             {
                 // Hangfire refuses the step that is exactly as long as the field. The manual does not.
                 ParseResult<CronSchedule>.Success when runs is null => dialect == CronDialect.Unix && (cron.Contains("/60 ") || cron.Contains("/24 "))
@@ -395,6 +454,9 @@ public class CronReaderTests
 
         Assert.That(results, Is.Empty);
     }
+
+    [GeneratedRegex("[A-Za-z]{3}/(?!1(?![0-9]))|(?<!-)[A-Za-z]{3}/1(?![0-9])")]
+    private static partial Regex StepBehindAName();
 
     [Test]
     public void RandomGarbage_NeverThrows()

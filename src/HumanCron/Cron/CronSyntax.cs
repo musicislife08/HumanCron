@@ -44,7 +44,7 @@ internal sealed record CronSyntax
     {
         Fields = "must have 6 or 7 parts", Format = "second minute hour day month dayOfWeek [year]", FewestFields = 6, MostFields = 7, Separators = [' ', '\t'],
         Weekdays = CronFieldRange.Weekday(1, 7), HasOpenSteps = true, HasWrappedRanges = true, RefusesLongSteps = true, HasStarInLists = true,
-        HasSpecialDaysInLists = true, RefusesMixedRanges = true, IgnoresNicknameCase = true, Nicknames = CommonNicknames
+        HasSpecialDaysInLists = true, RefusesMixedRanges = true, DiffersBetweenVersions = true, IgnoresNicknameCase = true, Nicknames = CommonNicknames
     };
 
     /// <summary>How many fields there must be, for messages</summary>
@@ -75,6 +75,12 @@ internal sealed record CronSyntax
 
     /// <summary>Whether "FRI-MON" continues past the end of the field</summary>
     public bool HasWrappedRanges { get; init; }
+
+    /// <summary>
+    /// Whether versions of the scheduler disagree about a step behind a name ("MON-FRI/2") and about every day together with L or W ("*,L"). Measured for
+    /// Quartz 4.0.0 against 4.10.1 and 4.11.0. Such text has no answer that is right for all of them.
+    /// </summary>
+    public bool DiffersBetweenVersions { get; init; }
 
     /// <summary>Whether a range needs two names or two numbers: "MON-5"</summary>
     public bool RefusesMixedRanges { get; init; }

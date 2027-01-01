@@ -224,6 +224,8 @@ README examples show how to read warnings.
   server reads as `every monday at 11pm` in Phoenix.
 - A step must never be dropped. Today `0 0 1 */3 *` reads as `every month on the 1st at 12am`.
 - If no phrase describes the cron exactly, return an error.
+- Versions of Quartz disagree about a step behind a name (`MON-FRI/2`, `JAN/3`) and about every day together with L or W (`*,L`). Those are errors on every version, and
+  the message says what to write instead. Measured with 4.0.0, 4.10.1 and 4.11.0.
 
 ## Platforms
 

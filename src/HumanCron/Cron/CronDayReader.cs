@@ -20,15 +20,11 @@ internal sealed class CronDayReader(CronDialect dialect, CronSyntax syntax, Cron
     public ParseResult<DayRule> Read(string dayOfMonth, string dayOfWeek)
     {
         var dateResult = ReadDates(dayOfMonth);
-        if (dateResult is not ParseResult<CronDayChoice>.Success(var dates))
-        {
-            return PassOn(dateResult);
-        }
-
         var weekdayResult = ReadWeekdays(dayOfWeek);
-        if (weekdayResult is not ParseResult<CronDayChoice>.Success(var weekdays))
+        if (dateResult is not ParseResult<CronDayChoice>.Success(var dates) || weekdayResult is not ParseResult<CronDayChoice>.Success(var weekdays))
         {
-            return PassOn(weekdayResult);
+            // Text that is not valid comes before text that only has no words
+            return PassOn(new[] { dateResult, weekdayResult }.OfType<ParseResult<CronDayChoice>.Error>().MinBy(error => error.Reason)!);
         }
 
         if (dates.IsOpen || weekdays.IsOpen)
@@ -115,7 +111,11 @@ internal sealed class CronDayReader(CronDialect dialect, CronSyntax syntax, Cron
         {
             ParseResult<CronDayChoice>.Success({ IsOpen: false, Rule: DaysOfMonth numbered }) =>
                 Choose(rules is [LastDay { DaysBefore: 0 }] ? new DaysAndLastDay(numbered.Days.Values(1, 31)) : new EitherDay([numbered, .. rules])),
-            _ => numberedResult // a list with "*" is every day, whatever else is in it
+            ParseResult<CronDayChoice>.Success({ IsOpen: true }) when syntax.DiffersBetweenVersions => new ParseResult<CronDayChoice>.Error(
+                $"Versions of {dialect.Name} run \"{MessageText.Shorten(text)}\" differently. Some run every day, and others leave out the \"*\". Write \"*\" for every day, " +
+                $"or \"{MessageText.Shorten(string.Join(',', items.Where(item => item != "*")))}\" for only those days.",
+                ParseErrorReason.NotSupportedByTarget),
+            _ => numberedResult // a list with "*/1" is every day, whatever else is in it
         };
     }
 
