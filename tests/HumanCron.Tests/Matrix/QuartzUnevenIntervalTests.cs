@@ -113,7 +113,7 @@ public class QuartzUnevenIntervalTests
     [TestCase("every 2 years on the 5th in march,september", "America/Santiago", "2027-09-04T17:00Z", "2027-09-05 01:00", "2029-03-05 00:00")]
     [TestCase("every 2 years on the 18th,28th in march", "Asia/Beirut", "2027-03-27T17:00Z", "2027-03-28 01:00", "2029-03-18 00:00")]
     // The skipped midnight starts the week, the month or the year
-    [TestCase("every 2 weeks on sunday,saturday", "Asia/Beirut", "2027-03-27T17:00Z", "2027-03-28 01:00", "2027-04-03 00:00", "2027-04-11 00:00")]
+    [TestCase("every 2 weeks on sunday,saturday", "Asia/Beirut", "2027-03-27T17:00Z", "2027-03-28 01:00", "2027-04-10 00:00", "2027-04-11 00:00")]
     [TestCase("every 5 months on the 1st and 20th", "America/Asuncion", "2017-09-30T17:00Z", "2017-10-01 01:00", "2017-10-20 00:00", "2018-03-01 00:00")]
     // Only minutes before the change
     [TestCase("every 2 weeks on weekdays", "Africa/Cairo", "2027-04-29T21:59:59Z", "2027-04-30 01:00", "2027-05-10 00:00")]

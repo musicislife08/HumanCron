@@ -204,7 +204,7 @@ public class QuartzTriggerTextTests
         "It runs every 2 days at 5pm, but only on each Monday that falls on the 1st to 7th of the month.")]
     [TestCase("FREQ=YEARLY;INTERVAL=120", "2027-01-08T17:00:00Z", "It runs every 120 years on January 8 at 5pm.")]
     [TestCase("FREQ=YEARLY;INTERVAL=2;BYMONTH=2;BYMONTHDAY=29", "2027-01-08T17:00:00Z", "the days it chooses are never in the time it counts")]
-    [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO", "2027-01-08T17:00:00Z", "in a way that no HumanCron phrase says")]
+    [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO", "2027-01-08T17:00:00Z", "on Monday and Sunday at 5pm, and its weeks start on Monday.")]
     [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=FR", "2027-01-08T17:00:30Z", "at 5:00:30pm")]
     [TestCase("FREQ=MONTHLY;INTERVAL=5;BYMONTHDAY=15,-1", "2027-01-08T17:00:00Z", "the 15th and the last day")]
     public void ForeignRule_ThatIsNot(string rule, string start, string inMessage) => Assert.That(Refuse(Trigger(Rule(rule), start)), Does.Contain(inMessage));
@@ -431,8 +431,8 @@ public class QuartzTriggerTextTests
         Assert.That(result.Warnings[1].Message, Does.Contain("January 8, 2027 at 10pm (UTC)"));
     }
 
-    // Friday 10pm in New York is Saturday, and Saturday 10pm is Sunday of the next week, which another count of weeks would take
-    [TestCase("every 2 weeks on friday,saturday at 10pm")]
+    // Saturday 10pm in New York is Sunday of the next week, but Monday stays in its week
+    [TestCase("every 2 weeks on monday,saturday at 10pm")]
     [TestCase("every 2 weeks on friday at hours 9,22")]
     [TestCase("every 5 months on 3rd friday at 10pm")]
     public void Reader_IsToldWhenNoPhraseSaysIt(string phrase) => Assert.That(

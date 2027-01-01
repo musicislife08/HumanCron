@@ -293,10 +293,14 @@ error.
    intervals of days, weeks, months and years. Measured: it keeps the hour when clocks change, and
    runs `every 2 weeks on friday`, `every 2 weeks on monday,thursday`, `every 2 weeks on weekdays`,
    `every 2 weeks on monday in january`, `every 5 months on 3rd friday` and `every 10 days`. Weeks
-   start on Sunday (`WKST=SU`), as in cron.
+   start on Sunday (`WKST=SU`), as in cron, unless that splits a weekend, see below.
 3. **Calendar interval** for uneven intervals of seconds, minutes and hours, such as
    `every 45 minutes`. Measured: recurrence rules misplace these when clocks change.
 
+- A weekend stays together: `every 2 weeks on weekends` is every second Saturday with the Sunday after it. When the weekdays of an interval of several weeks are
+  two or more days in a row that go from Saturday to Sunday, their counted week starts with the first of them (`WKST=SA`, or `WKST=FR` for `friday-monday`),
+  in every written form. Measured with Quartz 4.0.0 and 4.11.0: every week start is honored. All other weeks start on Sunday, and `every week` is Sunday. A rule
+  that splits such a row has no phrase, and the error names the day on which its weeks start.
 - `every 5 months on 31` skips months without a 31st, like cron. Several years on February 29 start on
   the next February 29 and skip counted years without one, with a warning. An interval that would run only
   once within 100 years is an error. Quartz fails when it finds no next run.

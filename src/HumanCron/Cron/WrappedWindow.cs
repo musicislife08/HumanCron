@@ -1,3 +1,4 @@
+using HumanCron.Cron.Days;
 using HumanCron.Cron.Relaxed;
 using HumanCron.Models.Internal;
 using HumanCron.Utilities;
@@ -33,7 +34,7 @@ internal static class WrappedWindow
 
         var runs = CompileRules.IsEven(spec)
             ? ScheduleDescription.Describe(schedule, namesMidnight: true)
-            : ScheduleDescription.DescribeEvery(schedule, spec.Interval, spec.Unit, HasDay(spec), namesMidnight: true);
+            : ScheduleDescription.DescribeEvery(schedule, spec.Interval, spec.Unit, namesDay: schedule.Day is not EveryDay, namesMidnight: true);
         return new CompileRefusal($"{problem} It would run {runs}.", "If that is fine, use", ListValues(spec, schedule) is { } listed ? [listed] : []);
     }
 
@@ -79,8 +80,6 @@ internal static class WrappedWindow
     /// "every 2 weeks". A step through a range of days skips none of its own.
     /// </summary>
     private static bool SkipsPeriods(ScheduleSpec spec) => spec is { Unit: >= IntervalUnit.Days, Interval: > 1, DayStep: null };
-
-    private static bool HasDay(ScheduleSpec spec) => PhraseWriter.Day(spec) is not null || PhraseWriter.Weekdays(spec) is not null;
 
     /// <summary>
     /// The same runs with a list instead of the window, which does not sound as if it continued. Null when no phrase can have such a list.

@@ -60,7 +60,14 @@ internal static class RecurrencePhrases
     }
 
     private static string Describe(QuartzRecurrence recurrence, CronSchedule fitting, bool namesDay) =>
-        ScheduleDescription.DescribeEvery(fitting, recurrence.Interval, recurrence.Unit, namesDay, namesMidnight: true);
+        ScheduleDescription.DescribeEvery(InOrder(fitting, recurrence), recurrence.Interval, recurrence.Unit, namesDay, namesMidnight: true);
+
+    /// <summary>
+    /// "Saturday and Sunday" when a counted week starts on Saturday
+    /// </summary>
+    public static CronSchedule InOrder(CronSchedule fitting, QuartzRecurrence recurrence) => fitting.Day is DaysOfWeek weekdays
+        ? fitting with { Day = new DaysOfWeek(weekdays.Days.OrderBy(day => ((int)day - (int)recurrence.WeekStart + 7) % 7).ToList()) }
+        : fitting;
 
     private static DaysOfMonth On(int day) => new(new ValueList([day]));
 

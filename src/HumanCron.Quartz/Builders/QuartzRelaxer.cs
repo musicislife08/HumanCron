@@ -298,6 +298,6 @@ internal static class QuartzRelaxer
 
     private static string Describe(QuartzRecurrence recurrence, ScheduleSpec asked) => recurrence.NamesStart
         ? ScheduleDescription.DescribeEvery(
-            recurrence.Fitting, recurrence.Interval, recurrence.Unit, recurrence.NamesDay, namesMidnight: asked.TimeOfDay is not null)
+            RecurrencePhrases.InOrder(recurrence.Fitting, recurrence), recurrence.Interval, recurrence.Unit, recurrence.NamesDay, namesMidnight: asked.TimeOfDay is not null)
         : ScheduleDescription.Every(recurrence.Interval, recurrence.Unit);
 }

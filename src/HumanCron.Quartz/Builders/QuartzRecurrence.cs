@@ -25,6 +25,11 @@ namespace HumanCron.Quartz;
 /// </param>
 internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSchedule Fitting, bool NamesDay, bool NamesStart)
 {
+    /// <summary>
+    /// The day on which a counted week starts. That is Sunday, as in cron, unless it would split a weekend.
+    /// </summary>
+    public DayOfWeek WeekStart { get; init; } = DayOfWeek.Sunday;
+
     /// <param name="spec">A schedule without problems of its own, in its largest unit</param>
     public static QuartzRecurrence Create(ScheduleSpec spec) => Create(
         spec, CronScheduleBuilder.Build(spec with { Interval = 1 }), DayRuleReader.OfMonth(spec).Concat<DayRule>(DayRuleReader.OfWeek(spec)).FirstOrDefault());
@@ -52,7 +57,22 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
                 Day = day ?? (namesDay ? fitting.Day : new EveryDay())
             }).RunBy(CronDialect.Quartz),
             namesDay,
-            namesStart);
+            namesStart).WithWholeRows();
+    }
+
+    /// <summary>
+    /// The same with the week start that phrases mean: Saturday and Sunday are one weekend, and Friday to Monday is one long weekend. Every row of
+    /// weekdays from Saturday to Sunday stays together in one counted week.
+    /// </summary>
+    public QuartzRecurrence WithWholeRows() => this with
+    {
+        WeekStart = Unit == IntervalUnit.Weeks && Interval > 1 && Fitting.Day is DaysOfWeek weekdays ? StartOfRow(weekdays.Days) : DayOfWeek.Sunday
+    };
+
+    private static DayOfWeek StartOfRow(IReadOnlyList<DayOfWeek> days)
+    {
+        var starts = days.Where(day => !days.Contains((DayOfWeek)(((int)day + 6) % 7))).ToList();
+        return days.Contains(DayOfWeek.Saturday) && days.Contains(DayOfWeek.Sunday) && starts is [var start] ? start : DayOfWeek.Sunday;
     }
 
     /// <summary>
@@ -196,6 +216,5 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
     private static LocalDate WithDay(LocalDate month, int day) =>
         new(month.Year, month.Month, Math.Min(day, DateTime.DaysInMonth(month.Year, month.Month)));
 
-    /// <summary>Weeks start on Sunday, as in cron</summary>
-    private static LocalDate StartOfWeek(LocalDate date) => date.PlusDays(-((int)date.DayOfWeek % 7));
+    private LocalDate StartOfWeek(LocalDate date) => date.PlusDays(-(((int)date.DayOfWeek - (int)WeekStart + 7) % 7));
 }

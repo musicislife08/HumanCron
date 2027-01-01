@@ -182,17 +182,22 @@ internal sealed class QuartzExplainer(IClock clock)
             return RefuseCount(trigger, zone, recurrence);
         }
 
+        // From here on with the week start of phrases, which only matters when the rule splits a weekend or another row of days
+        var written = recurrence;
+        recurrence = recurrence.WithWholeRows();
+        var splitsRow = !HasRuns(recurrence, runs, ClockOf(trigger)!);
+
         // The times of a rule that names none are those of its start
         var timed = recurrence.NamesStart ? recurrence.Fitting : WithTimeOf(runs[0], recurrence.Fitting);
         var (forReader, first) = (recurrence, runs[0]);
         var now = clock.GetCurrentInstant();
         var nextRun = hasStart ? $" {DescribeNextRun(trigger, reader ?? zone)}" : "";
-        if (reader is not null && reader.Id != zone.Id)
+        if (!splitsRow && reader is not null && reader.Id != zone.Id)
         {
             var difference = Duration.FromSeconds(ZoneDifference.InSeconds(zone, reader, now));
             var movedRuns = runs.Select(run => (run.InUtc().ToInstant() + difference).InUtc().LocalDateTime).ToList();
             if (CronZoneShifter.Shift(timed, zone, RunZone.Of(reader), now, CronDialect.Phrase) is not ParseResult<CronSchedule>.Success(var moved) ||
-                !(recurrence with { Fitting = recurrence.NamesStart ? moved : recurrence.Fitting } is var counted && HasRuns(counted, movedRuns, ClockOf(trigger)!)) ||
+                !((recurrence with { Fitting = recurrence.NamesStart ? moved : recurrence.Fitting }).WithWholeRows() is var counted && HasRuns(counted, movedRuns, ClockOf(trigger)!)) ||
                 RecurrencePhrases.Find(counted) is null)
             {
                 return Refuse(
@@ -200,6 +205,13 @@ internal sealed class QuartzExplainer(IClock clock)
             }
 
             (forReader, timed, first) = (counted, moved, movedRuns[0]);
+        }
+
+        if (splitsRow)
+        {
+            return Refuse(
+                $"No HumanCron phrase says exactly this schedule. It runs {RecurrencePhrases.Explain(written, hasStart ? runs[0] : null)}, and its weeks start on " +
+                $"{written.WeekStart}.{nextRun}");
         }
 
         if (recurrence.RunsOnce(runs[0].Date) || RecurrencePhrases.Find(forReader) is not { } phrase)

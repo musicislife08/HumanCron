@@ -138,8 +138,11 @@ internal sealed class RecurrenceRuleReader(IReadOnlyDictionary<string, string> p
     private ScheduleSpec InLargestUnit(ScheduleSpec count) =>
         parts.ContainsKey("BYDAY") || parts.ContainsKey("BYMONTHDAY") || (count.Unit == IntervalUnit.Months && _namesStart) ? count : IntervalUnits.InLargestUnit(count);
 
-    private static ParseResult<QuartzRecurrence> Accept(ScheduleSpec count, CronSchedule fitting, bool namesDay, bool namesStart) =>
-        new ParseResult<QuartzRecurrence>.Success(new QuartzRecurrence(count.Interval, count.Unit, fitting, namesDay, namesStart));
+    private ParseResult<QuartzRecurrence> Accept(ScheduleSpec count, CronSchedule fitting, bool namesDay, bool namesStart) =>
+        new ParseResult<QuartzRecurrence>.Success(new QuartzRecurrence(count.Interval, count.Unit, fitting, namesDay, namesStart)
+        {
+            WeekStart = Weekdays[parts.GetValueOrDefault("WKST", "MO")] // as the standard says
+        });
 
     /// <summary>
     /// The days the rule names, or null when there are no words for them or the unit gives them another meaning

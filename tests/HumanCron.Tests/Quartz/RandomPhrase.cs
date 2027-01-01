@@ -216,13 +216,38 @@ internal sealed record RandomPhrase(
         return Unit switch
         {
             "days" => Period.Between(first, date, PeriodUnits.Days).Days % Interval == 0,
-            "weeks" => Period.Between(Sunday(first), Sunday(date), PeriodUnits.Days).Days % (7 * Interval) == 0 &&
+            "weeks" => Period.Between(WeekStart(first), WeekStart(date), PeriodUnits.Days).Days % (7 * Interval) == 0 &&
                        (Weekdays.Count > 0 || date.DayOfWeek == first.DayOfWeek),
             "months" => IsCron || (months % Interval == 0 && sameDay),
             _ => (date.Year - first.Year) % Interval == 0
         };
     }
 
-    private static LocalDate Sunday(LocalDate date) =>
-        date.DayOfWeek == IsoDayOfWeek.Sunday ? date : date.With(DateAdjusters.Previous(IsoDayOfWeek.Sunday));
+    /// <summary>
+    /// Weeks start on Sunday. When the phrase names Saturday and Sunday, they are one weekend, together with the days named right before or after it, unless other
+    /// days are named as well.
+    /// </summary>
+    private LocalDate WeekStart(LocalDate date)
+    {
+        var start = IsoDayOfWeek.Sunday;
+        if (Weekdays.Contains(IsoDayOfWeek.Saturday) && Weekdays.Contains(IsoDayOfWeek.Sunday))
+        {
+            var first = IsoDayOfWeek.Saturday;
+            while (Weekdays.Contains(first - 1))
+            {
+                first--;
+            }
+
+            var last = IsoDayOfWeek.Monday;
+            while (Weekdays.Contains(last) && last < first)
+            {
+                last++;
+            }
+
+            var inRow = IsoDayOfWeek.Sunday - first + 1 + (last - IsoDayOfWeek.Monday);
+            start = inRow == Weekdays.Count ? first : start;
+        }
+
+        return date.DayOfWeek == start ? date : date.With(DateAdjusters.Previous(start));
+    }
 }
