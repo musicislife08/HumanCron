@@ -1,14 +1,11 @@
 using HumanCron.Models;
-using HumanCron.Models.Internal;
 using HumanCron.Abstractions;
 using HumanCron.Converters.Duration;
 using HumanCron.Cron;
 using HumanCron.Quartz.Abstractions;
 using HumanCron.Quartz.Helpers;
-using HumanCron.Utilities;
 using Quartz;
 using System;
-using System.Globalization;
 using NodaTime;
 // ReSharper disable MemberCanBePrivate.Global
 
@@ -20,9 +17,8 @@ namespace HumanCron.Quartz.Converters;
 /// </summary>
 public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
 {
-    private readonly IScheduleFormatter _formatter;
     private readonly PhraseTranslator<QuartzSchedulePlan> _translator;
-    private readonly QuartzScheduleParser _quartzParser;
+    private readonly QuartzExplainer _explainer;
     private readonly DateTimeZone _localTimeZone;
     private readonly IHumanDurationConverter _durationConverter;
 
@@ -30,16 +26,14 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
     /// Internal constructor for dependency injection (tests only)
     /// </summary>
     /// <param name="parser">Natural language parser</param>
-    /// <param name="formatter">Natural language formatter</param>
     /// <param name="clock">Clock for date/time operations (SystemClock.Instance in production, FakeClock in tests)</param>
     /// <param name="localTimeZone">Server's local timezone (GetSystemDefault() in production, explicit timezone in tests)</param>
-    internal QuartzScheduleConverter(IScheduleParser parser, IScheduleFormatter formatter, IClock clock, DateTimeZone localTimeZone)
+    internal QuartzScheduleConverter(IScheduleParser parser, IClock clock, DateTimeZone localTimeZone)
     {
         ArgumentNullException.ThrowIfNull(parser);
-        _formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
         _localTimeZone = localTimeZone ?? throw new ArgumentNullException(nameof(localTimeZone));
         _translator = new QuartzScheduleBuilder(clock).CreateTranslator(parser);
-        _quartzParser = new QuartzScheduleParser();
+        _explainer = new QuartzExplainer(clock);
         _durationConverter = new HumanDurationConverter(clock);
     }
 
@@ -123,35 +117,21 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
     /// </summary>
     private static ParseWarning StartTimeWarning(DateTimeOffset startAt, DateTimeZone timeZone)
     {
-        var start = Instant.FromDateTimeOffset(startAt).InZone(timeZone);
         return new ParseWarning(
             ParseWarningKind.StartTimeRequired,
-            $"This schedule starts counting on {start.Date.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)} at " +
-            $"{PhraseText.Time(start.TimeOfDay.ToTimeOnly())} ({timeZone.Id}), and it cannot hold that start time itself. " +
+            $"This schedule starts counting on {MomentText.Write(Instant.FromDateTimeOffset(startAt), timeZone)}, and it cannot hold that start time itself. " +
             "Without that start time it can run on other dates, or fail. CreateTriggerBuilder creates a trigger that starts then. Otherwise, set the start time of your trigger.");
     }
 
-    public ParseResult<string> ToNaturalLanguage(IScheduleBuilder? scheduleBuilder)
-    {
-        if (scheduleBuilder == null)
-        {
-            return new ParseResult<string>.Error("Schedule builder cannot be null", ParseErrorReason.NotUnderstood);
-        }
+    /// <inheritdoc/>
+    public ParseResult<string> ToNaturalLanguage(IScheduleBuilder? scheduleBuilder) => scheduleBuilder is null
+        ? new ParseResult<string>.Error("Schedule builder cannot be null", ParseErrorReason.NotUnderstood)
+        : _explainer.Explain(scheduleBuilder);
 
-        // Step 1: Parse Quartz schedule to ScheduleSpec
-        var parseResult = _quartzParser.ParseScheduleBuilder(scheduleBuilder);
-        if (parseResult is not ParseResult<ScheduleSpec>.Success success)
-        {
-            var error = (ParseResult<ScheduleSpec>.Error)parseResult;
-            return new ParseResult<string>.Error(error.Message, error.Reason);
-        }
-
-        var spec = success.Value;
-
-        // Step 2: Format ScheduleSpec to natural language
-        var naturalLanguage = _formatter.Format(spec);
-        return new ParseResult<string>.Success(naturalLanguage) { Warnings = success.Warnings };
-    }
+    /// <inheritdoc/>
+    public ParseResult<string> ToNaturalLanguage(ITrigger trigger, DateTimeZone? readerTimeZone = null) => trigger is null
+        ? new ParseResult<string>.Error("Trigger cannot be null", ParseErrorReason.NotUnderstood)
+        : _explainer.Explain(trigger, readerTimeZone);
 
     public ParseResult<TriggerBuilder<IJob>> CreateTriggerBuilder(
         string naturalLanguage,

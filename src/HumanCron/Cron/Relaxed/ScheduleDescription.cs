@@ -21,7 +21,19 @@ internal static class ScheduleDescription
     /// <param name="namesMidnight">Whether to name the time when it only runs at midnight, which is what cron fills in</param>
     /// <param name="late">How much later than the schedule every run is, negative when it is earlier</param>
     public static string Describe(CronSchedule schedule, bool namesMidnight, TimeSpan late = default) =>
-        Combine(Days(schedule), Restart(schedule) + WhereDatesExist(schedule), schedule, namesMidnight) + Delay(schedule, late);
+        (schedule.Day is EitherDay either
+            ? DescribeEither(schedule, either)
+            : Combine(Days(schedule), Restart(schedule) + WhereDatesExist(schedule), schedule, namesMidnight)) + Delay(schedule, late);
+
+    /// <summary>
+    /// "at 9am, every Friday and also on the 13th of every month". The times come first, because they belong to all days.
+    /// </summary>
+    private static string DescribeEither(CronSchedule schedule, EitherDay either)
+    {
+        var days = either.Rules.Select(rule => schedule with { Day = rule })
+            .Select(part => Days(part) + Restart(part) + WhereDatesExist(part));
+        return $"{Times(schedule)}, {string.Join(" and also ", days)}";
+    }
 
     /// <summary>
     /// Describes a schedule that runs only in some of its days, weeks, months or years: "every 2 weeks on Monday at 9am"
@@ -92,20 +104,36 @@ internal static class ScheduleDescription
     /// </summary>
     private static string Restart(CronSchedule schedule)
     {
+        if (schedule.Day is BothDays both)
+        {
+            return $", but only when that is {Limit(schedule with { Day = both.Limit })}";
+        }
+
         if (StepThroughDays(schedule) is not { } step)
         {
             return "";
         }
 
         var restart = $", starting again on the {PhraseText.Ordinal(step.Start)} of each month";
-        return schedule.Day is WeekdaysOnDates both ? $"{restart}, and only on {Weekdays(both.Weekdays)}" : restart;
+        return schedule.Day is WeekdaysOnDates on ? $"{restart}, and only on {Weekdays(on.Weekdays)}" : restart;
     }
+
+    /// <summary>
+    /// "a Monday or Friday", "the 1st to 7th"
+    /// </summary>
+    private static string Limit(CronSchedule schedule) => schedule.Day is DaysOfWeek weekdays
+        ? $"a {JoinWithOr(weekdays.Days.Select(day => $"{day}").ToList())}"
+        : NamedDay(schedule);
+
+    private static string JoinWithOr(IReadOnlyList<string> parts) =>
+        parts.Count == 1 ? parts[0] : $"{string.Join(", ", parts.SkipLast(1))} or {parts[^1]}";
 
     /// <summary>
     /// Says that some months do not have all of the named days. A single one in every month is said by <see cref="OnlyWhereItOccurs"/>.
     /// </summary>
     private static string WhereDatesExist(CronSchedule schedule) =>
-        StepThroughDays(schedule) is not null || !LacksDays(schedule) ? ""
+        schedule.Day is NearestWeekday { MovesMissingDayToLastWeekday: true } nearest && nearest.Day > MonthLengths(schedule)[0] ? ", or the last one of a shorter month"
+        : StepThroughDays(schedule) is not null || !LacksDays(schedule) ? ""
         : schedule.Day is DaysOfMonth dates && Dates(schedule, dates).Count > 1 ? ", where these dates exist"
         : schedule.Months.Values(1, 12).Count < 12 ? ", where that day exists"
         : "";
@@ -116,6 +144,7 @@ internal static class ScheduleDescription
     private static bool LacksDays(CronSchedule schedule) => schedule.Day switch
     {
         DaysOfMonth dates => Dates(schedule, dates)[^1] > MonthLengths(schedule)[0],
+        NearestWeekday { MovesMissingDayToLastWeekday: false } nearest => nearest.Day > MonthLengths(schedule)[0],
         NthWeekday { Nth: 5 } or LastDay { DaysBefore: >= 28 } => schedule.Year is null || schedule.SampleDates().Count() < schedule.Months.Values(1, 12).Count,
         _ => false
     };
@@ -146,6 +175,11 @@ internal static class ScheduleDescription
 
     private static string Days(CronSchedule schedule)
     {
+        if (schedule.Day is BothDays limited)
+        {
+            return Days(schedule with { Day = limited.Day });
+        }
+
         var months = schedule.Months.Values(1, 12);
         var monthNames = MonthNames(months);
         var inMonths = months.Count == 12 ? "" : $" in {monthNames}";
@@ -230,7 +264,9 @@ internal static class ScheduleDescription
             var isOnTheHour = minutes[0] == 0 && seconds[0] == 0;
             return Distance(hours, 24) switch
             {
-                _ when allDay => isOnTheHour ? "every hour" : $"at minute {minutes[0]} of every hour",
+                _ when allDay => isOnTheHour ? "every hour"
+                    : seconds[0] == 0 ? $"at minute {minutes[0]} of every hour"
+                    : $"at minute {minutes[0]} and second {seconds[0]} of every hour",
                 { } distance when hours.Count > 1 && isOnTheHour && hours[0] == 0 && hours.Count * distance == 24 => $"every {distance} hours",
                 1 when hours.Count > LongestTimeList => $"every hour {fromTo}",
                 { } distance when hours.Count > LongestTimeList => $"every {distance} hours {fromTo}",
@@ -238,12 +274,13 @@ internal static class ScheduleDescription
             };
         }
 
-        var runsInSeconds = seconds.Count > 1;
+        var runsInSeconds = seconds is not [0];
         var evenly = runsInSeconds ? Evenly(seconds, "second") : Evenly(minutes, "minute");
         var named = (runsInSeconds, evenly) switch
         {
-            (true, null) when minutes.Count == 60 => $"at seconds {Runs(seconds, Number)} of every minute",
-            (true, _) when minutes.Count < 60 => $"{evenly ?? $"at seconds {Runs(seconds, Number)}"} in {NameMinutes(minutes)}",
+            (true, null) when minutes.Count == 60 => $"at {NameSeconds(seconds)} of every minute",
+            (true, null) => $"at {NameSeconds(seconds)} of {NameMinutes(minutes)}",
+            (true, _) when minutes.Count < 60 => $"{evenly} in {NameMinutes(minutes)}",
             (false, null) => $"at {NameMinutes(minutes)}",
             _ => null
         };
@@ -321,6 +358,9 @@ internal static class ScheduleDescription
 
     private static string NameMinutes(IReadOnlyList<int> minutes) =>
         $"{(minutes.Count == 1 ? "minute" : "minutes")} {Runs(minutes, Number)}";
+
+    private static string NameSeconds(IReadOnlyList<int> seconds) =>
+        $"{(seconds.Count == 1 ? "second" : "seconds")} {Runs(seconds, Number)}";
 
     private static string Number(int number) => $"{number}";
 

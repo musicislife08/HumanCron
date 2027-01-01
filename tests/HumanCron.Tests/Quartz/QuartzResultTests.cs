@@ -99,17 +99,6 @@ public class QuartzResultTests
         OnePhraseForEachForm.Select(phrase => QuartzConverting.Accept(phrase).Value.GetType()),
         Is.EqualTo(new[] { typeof(CronScheduleBuilder), typeof(RecurrenceScheduleBuilder), typeof(CalendarIntervalScheduleBuilder) }));
 
-    [TestCase("every 2 weeks on friday")]
-    [TestCase("every 5 months on last day at 9am")]
-    [TestCase("every 2 weeks")]
-    public void RecurrenceRuleToText_IsAClearErrorUntilItCanBeRead(string phrase)
-    {
-        var result = QuartzConverting.Converter().ToNaturalLanguage(QuartzConverting.Accept(phrase).Value);
-
-        Assert.That(result, Is.EqualTo(new ParseResult<string>.Error(
-            "This Quartz schedule uses a recurrence rule, which cannot be described in words yet.", ParseErrorReason.NotSupportedByTarget)));
-    }
-
     [Test]
     public void FluentBuilder_BuildsTheSameScheduleAndStart()
     {

@@ -54,6 +54,11 @@ internal sealed record CronDialect(
         RunsUnevenIntervals: true);
 
     /// <summary>
+    /// Everything that any scheduler can say, for schedules that only a person reads
+    /// </summary>
+    public static readonly CronDialect Phrase = Quartz with { Name = "HumanCron", BothDayFieldsMatch = true, RunsUnevenIntervals = false };
+
+    /// <summary>
     /// What Quartz can run with either cron text or a recurrence rule. A rule can combine dates with weekdays.
     /// </summary>
     public static readonly CronDialect QuartzWithRules = Quartz with { BothDayFieldsMatch = true };

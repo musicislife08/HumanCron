@@ -339,8 +339,7 @@ public sealed class ScheduleBuilder
     /// </example>
     public string Build()
     {
-        var formatter = new NaturalLanguageFormatter();
-        return formatter.Format(ToSpec());
+        return NaturalLanguageFormatter.Format(ToSpec());
     }
 
     /// <summary>

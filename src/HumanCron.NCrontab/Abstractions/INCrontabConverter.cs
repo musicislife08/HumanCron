@@ -50,9 +50,23 @@ public interface INCrontabConverter
     ParseResult<string> ToNCrontab(string naturalLanguage, ScheduleParserOptions options);
 
     /// <summary>
-    /// Convert NCrontab expression to natural language
+    /// Say when an NCrontab expression runs, in the time of the server
     /// </summary>
-    /// <param name="ncrontabExpression">NCrontab expression (6-field format)</param>
-    /// <returns>ParseResult containing natural language or error</returns>
+    /// <param name="ncrontabExpression">NCrontab expression with 6 fields, or 5 without seconds</param>
+    /// <returns>
+    /// A phrase that runs at exactly the same times. When there is none, an Error with the reason NotSupportedByTarget, whose message
+    /// says in plain words when it runs. Text that is not valid is an Error with the reason NotUnderstood.
+    /// </returns>
     ParseResult<string> ToNaturalLanguage(string ncrontabExpression);
+
+    /// <summary>
+    /// Say when an NCrontab expression runs, in the time of whoever reads it
+    /// </summary>
+    /// <param name="ncrontabExpression">NCrontab expression with 6 fields, or 5 without seconds</param>
+    /// <param name="readerTimeZone">The reader's timezone. Hours and days both move.</param>
+    /// <returns>
+    /// A phrase in the reader's time, with a ClockChange warning when the difference to the server's timezone changes during the year. An Error
+    /// when no phrase says it exactly in the reader's time.
+    /// </returns>
+    ParseResult<string> ToNaturalLanguage(string ncrontabExpression, DateTimeZone readerTimeZone);
 }

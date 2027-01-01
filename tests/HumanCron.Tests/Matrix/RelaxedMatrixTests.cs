@@ -207,6 +207,8 @@ public class RelaxedMatrixTests
     [TestCase("every day at 9am", "0 30 3 * * ?")]
     [TestCase("every monday at 1am", "0 30 19 ? * SUN")]
     [TestCase("every month on the 1st at 1am", "0 30 19 L * ?")]
+    [TestCase("every month on the 1st and 15th at 1am", "0 30 19 14,L * ?")]
+    [TestCase("every month on the 1st, 11th, 21st at 1am", "0 30 19 10,20,L * ?")]
     [TestCase("every month on day before last at 1am", "0 30 19 L-2 * ?")]
     [TestCase("every year at 1am in year 2028", "0 30 19 31 12 ? 2027")]
     [TestCase("every month on 1st monday at 1am", "0 30 0 ? * MON#1",

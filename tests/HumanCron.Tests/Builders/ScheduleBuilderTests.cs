@@ -1,7 +1,6 @@
 using HumanCron.Abstractions;
 using HumanCron.Builders;
 using HumanCron.Converters.Unix;
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
@@ -412,6 +411,13 @@ public class ScheduleBuilderTests
     }
 
     [Test]
+    public void ComplexSchedule_WeekdayWithAnInterval_KeepsTheInterval()
+    {
+        Assert.That(Schedule.Every(2).Weeks().OnMonday().AtHour(9).Build(), Is.EqualTo("every 2 weeks on monday at 9am"));
+        Assert.That(Schedule.Every(5).Minutes().OnWeekdays().Build(), Is.EqualTo("every 5 minutes on weekdays"));
+    }
+
+    [Test]
     public void ComplexSchedule_Every6Hours_ProducesCorrectString()
     {
         // Act
@@ -446,11 +452,10 @@ public class ScheduleBuilderTests
     public void SetUp()
     {
         var parser = new NaturalLanguageParser();
-        var formatter = new NaturalLanguageFormatter();
         // Use FakeClock for deterministic testing - set to Jan 15, 2025 at 10:00 UTC
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0));
         // Server timezone = UTC for deterministic tests (no DST complexity)
-        _converter = new UnixCronConverter(parser, formatter, fakeClock, DateTimeZone.Utc);
+        _converter = new UnixCronConverter(parser, fakeClock, DateTimeZone.Utc);
     }
 
     [TestCase("every 30 seconds")]

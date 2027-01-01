@@ -81,7 +81,6 @@ public static class ServiceCollectionExtensions
 
             // Register core services (internal dependencies)
             services.AddTransient<IScheduleParser, NaturalLanguageParser>();
-            services.AddTransient<IScheduleFormatter, NaturalLanguageFormatter>();
 
             // Register Unix cron converter using factory method (handles IClock and DateTimeZone dependencies)
             services.AddTransient<IHumanCronConverter>(_ => UnixCronConverter.Create());

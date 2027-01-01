@@ -1,6 +1,5 @@
 using HumanCron.Abstractions;
 using HumanCron.Converters.Unix;
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
@@ -27,9 +26,8 @@ public class January1stSyntaxTests
     {
         // Create Unix converter with deterministic clock
         var parser = new NaturalLanguageParser();
-        var formatter = new NaturalLanguageFormatter();
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0));
-        _unixConverter = new UnixCronConverter(parser, formatter, fakeClock, DateTimeZone.Utc);
+        _unixConverter = new UnixCronConverter(parser, fakeClock, DateTimeZone.Utc);
 
         // Create Quartz converter
         _quartzConverter = QuartzScheduleConverterFactory.Create();

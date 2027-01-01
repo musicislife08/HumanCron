@@ -1,6 +1,5 @@
 using HumanCron.Abstractions;
 using HumanCron.Converters.Unix;
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
@@ -22,11 +21,10 @@ public class UnixCronConverterTests
     {
         // Use real implementation, not mocks - this is an integration test
         var parser = new NaturalLanguageParser();
-        var formatter = new NaturalLanguageFormatter();
         // Use FakeClock for deterministic testing - set to Jan 15, 2025 at 10:00 UTC
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0));
         // Server timezone = UTC for deterministic tests (no DST complexity)
-        _converter = new UnixCronConverter(parser, formatter, fakeClock, DateTimeZone.Utc);
+        _converter = new UnixCronConverter(parser, fakeClock, DateTimeZone.Utc);
     }
 
     // ========================================
@@ -69,7 +67,7 @@ public class UnixCronConverterTests
     {
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, day, 1, 0));
-        var converter = new UnixCronConverter(new NaturalLanguageParser(), new NaturalLanguageFormatter(), fakeClock, DateTimeZone.Utc);
+        var converter = new UnixCronConverter(new NaturalLanguageParser(), fakeClock, DateTimeZone.Utc);
 
         // Act
         var result = converter.ToCron("every week", DateTimeZone.Utc);
@@ -439,339 +437,6 @@ public class UnixCronConverterTests
 
     #endregion
 
-    #region Range Support Tests
-
-    /// <summary>
-    /// Tests for minute/hour/day range support in Unix cron expressions
-    /// These test round-trip parsing and building of range expressions
-    /// </summary>
-
-    // ========================================
-    // Hour Range Tests
-    // ========================================
-
-    [TestCase("0 9-17 * * *", 9, 17, Description = "Business hours (9am-5pm)")]
-    [TestCase("0 0-23 * * *", 0, 23, Description = "Full day (midnight-11pm)")]
-    [TestCase("0 14-14 * * *", 14, 14, Description = "Single hour range")]
-    [TestCase("0 22-6 * * *", 22, 6, Description = "Night hours (wraps midnight)")]
-    [TestCase("0 6-18 * * *", 6, 18, Description = "Day hours (6am-6pm)")]
-    public void Parse_HourRange_ReturnsCorrectScheduleSpec(string cron, int expectedStart, int expectedEnd)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-
-        // Act
-        var result = parser.Parse(cron);
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse hour range: {cron}");
-        var success = (ParseResult<ScheduleSpec>.Success)result;
-        Assert.That(success.Value.HourStart, Is.EqualTo(expectedStart),
-            $"Hour start should be {expectedStart}");
-        Assert.That(success.Value.HourEnd, Is.EqualTo(expectedEnd),
-            $"Hour end should be {expectedEnd}");
-    }
-
-    [TestCase("0 9-17 * * *", Description = "Business hours (9am-5pm)")]
-    [TestCase("0 0-23 * * *", Description = "Full day (midnight-11pm)")]
-    public void RoundTrip_HourRange_PreservesCronExpression(string originalCron) =>
-        AssertRoundTrip_HourRange(originalCron, originalCron);
-
-    [Test]
-    public void RoundTrip_WrappedHourRange_IsWrittenWithoutWrapping() =>
-        AssertRoundTrip_HourRange("0 22-6 * * *", "0 0-6,22,23 * * *");
-
-    private static void AssertRoundTrip_HourRange(string originalCron, string expectedCron)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-        var builder = new SpecTranslator(SystemClock.Instance, DateTimeZoneProviders.Tzdb.GetSystemDefault());
-
-        // Act - Parse cron → ScheduleSpec
-        var parseResult = parser.Parse(originalCron);
-        Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse: {originalCron}");
-        var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-
-        // Act - Build ScheduleSpec → cron
-        var buildResult = builder.Build(spec);
-
-        // Assert
-        Assert.That(buildResult, Is.TypeOf<ParseResult<string>.Success>(),
-            "Failed to build cron from parsed spec");
-        var cron = ((ParseResult<string>.Success)buildResult).Value;
-        Assert.That(cron, Is.EqualTo(expectedCron),
-            $"Round-trip should keep the meaning: '{originalCron}' → '{cron}'");
-    }
-
-    // ========================================
-    // Minute Range Tests
-    // ========================================
-
-    [TestCase("0-30 * * * *", 0, 30, Description = "First half hour")]
-    [TestCase("30-59 * * * *", 30, 59, Description = "Last half hour")]
-    [TestCase("15-45 * * * *", 15, 45, Description = "Quarter hours")]
-    [TestCase("0-59 * * * *", 0, 59, Description = "Full hour")]
-    [TestCase("0-0 * * * *", 0, 0, Description = "Single minute range")]
-    public void Parse_MinuteRange_ReturnsCorrectScheduleSpec(string cron, int expectedStart, int expectedEnd)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-
-        // Act
-        var result = parser.Parse(cron);
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse minute range: {cron}");
-        var success = (ParseResult<ScheduleSpec>.Success)result;
-        Assert.That(success.Value.MinuteStart, Is.EqualTo(expectedStart),
-            $"Minute start should be {expectedStart}");
-        Assert.That(success.Value.MinuteEnd, Is.EqualTo(expectedEnd),
-            $"Minute end should be {expectedEnd}");
-    }
-
-    [TestCase("0-30 * * * *", Description = "First half hour")]
-    [TestCase("30-59 * * * *", Description = "Last half hour")]
-    [TestCase("15-45 * * * *", Description = "Quarter hours")]
-    public void RoundTrip_MinuteRange_PreservesCronExpression(string originalCron)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-        var builder = new SpecTranslator(SystemClock.Instance, DateTimeZoneProviders.Tzdb.GetSystemDefault());
-
-        // Act - Parse cron → ScheduleSpec
-        var parseResult = parser.Parse(originalCron);
-        Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse: {originalCron}");
-        var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-
-        // Act - Build ScheduleSpec → cron
-        var buildResult = builder.Build(spec);
-
-        // Assert
-        Assert.That(buildResult, Is.TypeOf<ParseResult<string>.Success>(),
-            "Failed to build cron from parsed spec");
-        var cron = ((ParseResult<string>.Success)buildResult).Value;
-        Assert.That(cron, Is.EqualTo(originalCron),
-            $"Round-trip should preserve cron expression: '{originalCron}' → '{cron}'");
-    }
-
-    // ========================================
-    // Day Range Tests
-    // ========================================
-
-    [TestCase("0 0 1-15 * *", 1, 15, Description = "First half of month")]
-    [TestCase("0 0 16-31 * *", 16, 31, Description = "Second half of month")]
-    [TestCase("0 0 1-7 * *", 1, 7, Description = "First week")]
-    [TestCase("0 0 15-15 * *", 15, 15, Description = "Single day range")]
-    [TestCase("0 0 1-31 * *", 1, 31, Description = "Full month")]
-    public void Parse_DayRange_ReturnsCorrectScheduleSpec(string cron, int expectedStart, int expectedEnd)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-
-        // Act
-        var result = parser.Parse(cron);
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse day range: {cron}");
-        var success = (ParseResult<ScheduleSpec>.Success)result;
-        Assert.That(success.Value.DayStart, Is.EqualTo(expectedStart),
-            $"Day start should be {expectedStart}");
-        Assert.That(success.Value.DayEnd, Is.EqualTo(expectedEnd),
-            $"Day end should be {expectedEnd}");
-    }
-
-    [TestCase("0 0 1-15 * *", Description = "First half of month")]
-    [TestCase("0 0 16-31 * *", Description = "Second half of month")]
-    [TestCase("0 0 1-7 * *", Description = "First week")]
-    public void RoundTrip_DayRange_PreservesCronExpression(string originalCron)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-        var builder = new SpecTranslator(SystemClock.Instance, DateTimeZoneProviders.Tzdb.GetSystemDefault());
-
-        // Act - Parse cron → ScheduleSpec
-        var parseResult = parser.Parse(originalCron);
-        Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse: {originalCron}");
-        var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-
-        // Act - Build ScheduleSpec → cron
-        var buildResult = builder.Build(spec);
-
-        // Assert
-        Assert.That(buildResult, Is.TypeOf<ParseResult<string>.Success>(),
-            "Failed to build cron from parsed spec");
-        var cron = ((ParseResult<string>.Success)buildResult).Value;
-        Assert.That(cron, Is.EqualTo(originalCron),
-            $"Round-trip should preserve cron expression: '{originalCron}' → '{cron}'");
-    }
-
-    // ========================================
-    // Combined Range Tests
-    // ========================================
-
-    [TestCase("15-45 9-17 * * *", "Minutes 15-45 during business hours")]
-    [TestCase("0-30 9-17 1-15 * *", "Complex multi-range (minutes, hours, days)")]
-    [TestCase("0-59 0-23 1-31 * *", "Full ranges across all fields")]
-    [TestCase("0-30 22-6 * * *", "Minutes 0-30 during night hours")]
-    [TestCase("15-45 * 1-15 * *", "Minutes 15-45, first half of month")]
-    public void Parse_CombinedRanges_ReturnsCorrectScheduleSpec(string cron, string description)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-
-        // Act
-        var result = parser.Parse(cron);
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse combined ranges ({description}): {cron}");
-        var success = (ParseResult<ScheduleSpec>.Success)result;
-
-        // Verify ranges are parsed correctly
-        var parts = cron.Split(' ');
-        if (parts[0].Contains('-'))
-        {
-            var minuteParts = parts[0].Split('-');
-            Assert.That(success.Value.MinuteStart, Is.EqualTo(int.Parse(minuteParts[0])));
-            Assert.That(success.Value.MinuteEnd, Is.EqualTo(int.Parse(minuteParts[1])));
-        }
-        if (parts[1].Contains('-'))
-        {
-            var hourParts = parts[1].Split('-');
-            Assert.That(success.Value.HourStart, Is.EqualTo(int.Parse(hourParts[0])));
-            Assert.That(success.Value.HourEnd, Is.EqualTo(int.Parse(hourParts[1])));
-        }
-        if (parts[2].Contains('-'))
-        {
-            var dayParts = parts[2].Split('-');
-            Assert.That(success.Value.DayStart, Is.EqualTo(int.Parse(dayParts[0])));
-            Assert.That(success.Value.DayEnd, Is.EqualTo(int.Parse(dayParts[1])));
-        }
-    }
-
-    [TestCase("15-45 9-17 * * *", Description = "Minutes 15-45 during business hours")]
-    [TestCase("0-30 9-17 1-15 * *", Description = "Complex multi-range")]
-    public void RoundTrip_CombinedRanges_PreservesCronExpression(string originalCron)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-        var builder = new SpecTranslator(SystemClock.Instance, DateTimeZoneProviders.Tzdb.GetSystemDefault());
-
-        // Act - Parse cron → ScheduleSpec
-        var parseResult = parser.Parse(originalCron);
-        Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse: {originalCron}");
-        var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-
-        // Act - Build ScheduleSpec → cron
-        var buildResult = builder.Build(spec);
-
-        // Assert
-        Assert.That(buildResult, Is.TypeOf<ParseResult<string>.Success>(),
-            "Failed to build cron from parsed spec");
-        var cron = ((ParseResult<string>.Success)buildResult).Value;
-        Assert.That(cron, Is.EqualTo(originalCron),
-            $"Round-trip should preserve cron expression: '{originalCron}' → '{cron}'");
-    }
-
-    // ========================================
-    // Edge Case Tests
-    // ========================================
-
-    [TestCase("0-0 * * * *", 0, 0, Description = "Min equals max (minute)")]
-    [TestCase("0 23-23 * * *", 23, 23, Description = "Min equals max (hour)")]
-    [TestCase("0 0 31-31 * *", 31, 31, Description = "Min equals max (day)")]
-    public void Parse_SingleValueRange_ReturnsCorrectScheduleSpec(string cron, int expectedValue, int _)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-
-        // Act
-        var result = parser.Parse(cron);
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse single-value range: {cron}");
-        var success = (ParseResult<ScheduleSpec>.Success)result;
-
-        // Verify the range start and end are equal
-        if (cron.StartsWith("0-0"))
-        {
-            Assert.That(success.Value.MinuteStart, Is.EqualTo(expectedValue));
-            Assert.That(success.Value.MinuteEnd, Is.EqualTo(expectedValue));
-        }
-        else if (cron.Contains(" 23-23 "))
-        {
-            Assert.That(success.Value.HourStart, Is.EqualTo(expectedValue));
-            Assert.That(success.Value.HourEnd, Is.EqualTo(expectedValue));
-        }
-        else if (cron.Contains(" 31-31 "))
-        {
-            Assert.That(success.Value.DayStart, Is.EqualTo(expectedValue));
-            Assert.That(success.Value.DayEnd, Is.EqualTo(expectedValue));
-        }
-    }
-
-    [TestCase("0 0-23 * * *", Description = "Full hour range (0-23)")]
-    [TestCase("0-59 * * * *", Description = "Full minute range (0-59)")]
-    [TestCase("0 0 1-31 * *", Description = "Full day range (1-31)")]
-    public void Parse_BoundaryRanges_ReturnsCorrectScheduleSpec(string cron)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-
-        // Act
-        var result = parser.Parse(cron);
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse boundary range: {cron}");
-        var success = (ParseResult<ScheduleSpec>.Success)result;
-
-        // Verify boundary values
-        if (cron.Contains("0-23"))
-        {
-            Assert.That(success.Value.HourStart, Is.EqualTo(0), "Hour start should be 0");
-            Assert.That(success.Value.HourEnd, Is.EqualTo(23), "Hour end should be 23");
-        }
-        else if (cron.StartsWith("0-59"))
-        {
-            Assert.That(success.Value.MinuteStart, Is.EqualTo(0), "Minute start should be 0");
-            Assert.That(success.Value.MinuteEnd, Is.EqualTo(59), "Minute end should be 59");
-        }
-        else if (cron.Contains("1-31"))
-        {
-            Assert.That(success.Value.DayStart, Is.EqualTo(1), "Day start should be 1");
-            Assert.That(success.Value.DayEnd, Is.EqualTo(31), "Day end should be 31");
-        }
-    }
-
-    [TestCase("0 22-6 * * *", 22, 6, Description = "Hour wraparound (night)")]
-    public void Parse_WraparoundRange_ReturnsCorrectScheduleSpec(string cron, int expectedStart, int expectedEnd)
-    {
-        // Arrange
-        var parser = new UnixCronParser();
-
-        // Act
-        var result = parser.Parse(cron);
-
-        // Assert - Parser accepts wraparound ranges (validation is runtime concern)
-        Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
-            $"Failed to parse wraparound range: {cron}");
-        var success = (ParseResult<ScheduleSpec>.Success)result;
-        Assert.That(success.Value.HourStart, Is.EqualTo(expectedStart));
-        Assert.That(success.Value.HourEnd, Is.EqualTo(expectedEnd),
-            "Wraparound ranges are accepted (22-6 means 10pm to 6am)");
-    }
-
-    #endregion
-
     // ========================================
     // ToNaturalLanguage() - Unix Cron → Natural Language
     // ========================================
@@ -797,6 +462,25 @@ public class UnixCronConverterTests
         var success = (ParseResult<string>.Success)result;
         Assert.That(success.Value, Is.EqualTo(expectedNatural));
     }
+
+    // The old parser threw, dropped the step, or read a range of weekdays as every day
+    [TestCase("0 9 * 1 1-5", "every weekday at 9am in january")]
+    [TestCase("0 9 1 1 *", "every year on january 1st at 9am")]
+    [TestCase("0 0 1 */3 *", "every 3 months on the 1st at 12am")]
+    [TestCase("0 9 * * 2-4", "every tuesday-thursday at 9am")]
+    public void ToNaturalLanguage_LeavesNothingOut(string cron, string expected) =>
+        Assert.That(((ParseResult<string>.Success)_converter.ToNaturalLanguage(cron)).Value, Is.EqualTo(expected));
+
+    [Test]
+    public void ToNaturalLanguage_DayAndWeekday_IsAnErrorInsteadOfAnException() => Assert.That(
+        _converter.ToNaturalLanguage("0 9 1,15 1 1-5"),
+        Is.EqualTo(new ParseResult<string>.Error(
+            "No HumanCron phrase says exactly this schedule. It runs at 9am, every Monday to Friday in January and also every year on the 1st and 15th of January.",
+            ParseErrorReason.NotSupportedByTarget)));
+
+    [Test]
+    public void ToNaturalLanguage_WithoutTheReadersZone_Throws() =>
+        Assert.Throws<ArgumentNullException>(() => _converter.ToNaturalLanguage("0 9 * * *", null!));
 
     [TestCase("")]
     [TestCase("   ")]
@@ -1160,7 +844,6 @@ public class UnixCronConverterTests
     }
 
     [Test]
-    [Ignore("The cron to text direction reads the range 2-4 as every week. Enable when that direction is rebuilt.")]
     public void ToCron_DayOfWeekCustomRange_RoundTripThroughNaturalLanguage()
     {
         // Arrange

@@ -72,15 +72,14 @@ HumanCron/                                  # Standalone repository
 │   ├── Formatting/
 │   │   └── NaturalLanguageFormatter.cs       # ScheduleSpec → Text (internal)
 │   │
+│   ├── Cron/                                 # What a schedule means, for every scheduler (internal)
+│   │   ├── CronReader.cs                     # Cron text → CronSchedule, with the rules of CronSyntax
+│   │   ├── CronDescriber.cs                  # CronSchedule → Text, checked by reading the text back
+│   │   └── CronExplainer.cs                  # Cron text → Text, in the time zone of the reader
+│   │
 │   ├── Converters/
 │   │   └── Unix/
-│   │       ├── UnixCronConverter.cs          # Implements IHumanCronConverter
-│   │       ├── UnixCronParser.cs             # Main entry point
-│   │       ├── UnixCronParser.DayOfWeek.cs   # Day-of-week parsing
-│   │       ├── UnixCronParser.Month.cs       # Month parsing
-│   │       ├── UnixCronParser.Time.cs        # Time parsing
-│   │       ├── UnixCronParser.Interval.cs    # Interval detection
-│   │       └── UnixCronParser.Helpers.cs     # Range/list parsing
+│   │       └── UnixCronConverter.cs          # Implements IHumanCronConverter
 │   │
 │   ├── Utilities/
 │   │   └── CronFormatHelpers.cs              # Shared formatting utilities
@@ -101,15 +100,9 @@ HumanCron/                                  # Standalone repository
 │   │   ├── QuartzScheduleBuilder.cs          # Chooses cron, a recurrence rule or a calendar interval (internal)
 │   │   ├── QuartzRecurrenceBuilder.cs        # Uneven days to years → RecurrenceScheduleBuilder (internal)
 │   │   ├── QuartzCalendarIntervalBuilder.cs  # Uneven seconds to hours → CalendarIntervalScheduleBuilder (internal)
-│   │   ├── QuartzCronParser.cs               # Main entry point
-│   │   ├── QuartzCronParser.DayOfWeek.cs     # Day-of-week parsing (Span<T>)
-│   │   ├── QuartzCronParser.Month.cs         # Month parsing
-│   │   ├── QuartzCronParser.Time.cs          # Time parsing
-│   │   ├── QuartzCronParser.Year.cs          # Year parsing
-│   │   ├── QuartzCronParser.Interval.cs      # Interval detection
-│   │   ├── QuartzCronParser.Helpers.cs       # Range/list parsing (Span<T>)
-│   │   ├── QuartzScheduleBuilder.cs          # Main builder
-│   │   └── QuartzScheduleParser.cs           # IScheduleBuilder → ScheduleSpec
+│   │   ├── QuartzExplainer.cs                # Trigger → Text (internal)
+│   │   ├── RecurrenceRuleReader.cs           # Recurrence rule → what it means (internal)
+│   │   └── RecurrencePhrases.cs              # What a rule means → Text (internal)
 │   │
 │   └── Extensions/
 │       └── ScheduleBuilderExtensions.cs      # Fluent builder → Quartz schedules
@@ -434,7 +427,6 @@ public static class ServiceCollectionExtensions
 
         // Register base services
         services.AddTransient<IScheduleParser, NaturalLanguageParser>();
-        services.AddTransient<IScheduleFormatter, NaturalLanguageFormatter>();
         services.AddTransient<IHumanCronConverter, UnixCronConverter>();
 
         // Auto-discover extension packages (Quartz, Hangfire, etc.)
@@ -578,7 +570,7 @@ Used by CronRenderer for every scheduler.
 3. Create internal `ScheduleSpec` model
 4. Implement `NaturalLanguageParser` (text → ScheduleSpec)
 5. Implement `CronRenderer` (compiled schedule → 5-part cron)
-6. Implement `UnixCronParser` (5-part cron → ScheduleSpec)
+6. Implement `CronReader` and `CronDescriber` (cron → text)
 7. Implement `UnixCronConverter` (ties everything together)
 8. Add comprehensive unit tests
 9. Add DI registration (`AddHumanCron()`)
@@ -588,7 +580,7 @@ Used by CronRenderer for every scheduler.
 2. Implement `IQuartzScheduleConverter` interface
 3. Implement `QuartzScheduleBuilder` (ScheduleSpec → cron, recurrence or calendar interval schedule)
 4. Implement `QuartzRecurrenceBuilder` and `QuartzCalendarIntervalBuilder` for what cron cannot count
-5. Implement `QuartzScheduleParser` (IScheduleBuilder → ScheduleSpec)
+5. Implement `QuartzExplainer` (trigger → text)
 6. Implement `QuartzScheduleConverter` (ties everything together)
 7. Add comprehensive unit tests
 8. Extension auto-discovered via assembly scanning in `AddHumanCron()`

@@ -17,7 +17,6 @@ namespace HumanCron.Tests.RoundTrip;
 public class CompleteBidirectionalTests
 {
     private NaturalLanguageParser _parser = null!;
-    private NaturalLanguageFormatter _formatter = null!;
     private UnixCronConverter _unixConverter = null!;
     private IQuartzScheduleConverter _quartzConverter = null!;
 
@@ -25,7 +24,6 @@ public class CompleteBidirectionalTests
     public void SetUp()
     {
         _parser = new NaturalLanguageParser();
-        _formatter = new NaturalLanguageFormatter();
         _unixConverter = UnixCronConverter.Create();
         _quartzConverter = QuartzScheduleConverterFactory.Create();
     }
@@ -42,7 +40,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.IsLastDay, Is.True);
@@ -55,7 +53,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.IsLastDayOfWeek, Is.True);
@@ -69,7 +67,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.LastDayOffset, Is.EqualTo(2));
@@ -82,7 +80,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.LastDayOffset, Is.EqualTo(1));
@@ -95,7 +93,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.IsNearestWeekday, Is.True);
@@ -109,7 +107,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.IsLastDay, Is.True);
@@ -123,7 +121,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.NthOccurrence, Is.EqualTo(3));
@@ -141,7 +139,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.MinuteList, Is.EquivalentTo(new[] { 0, 15, 30, 45 }));
@@ -154,7 +152,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.HourList, Is.EquivalentTo(new[] { 9, 12, 15, 18 }));
@@ -167,7 +165,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should expand and re-compact
         Assert.That(formatted, Is.EqualTo("every day at hours 9-12,14-17,20"));
@@ -181,7 +179,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo("every month on the 1st, 15th, 30th"));
         Assert.That(spec.DayList, Is.EquivalentTo(new[] { 1, 15, 30 }));
@@ -194,7 +192,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should expand and re-compact (numeric notation, consistent with hours/minutes)
         Assert.That(formatted, Is.EqualTo("every month on the 1-7,15-21,30"));
@@ -208,7 +206,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should expand and re-compact
         Assert.That(formatted, Is.EqualTo("every hour at minutes 0-4,8-12,20"));
@@ -226,7 +224,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.MinuteStart, Is.EqualTo(0));
@@ -240,7 +238,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.HourStart, Is.EqualTo(9));
@@ -254,7 +252,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.DayStart, Is.EqualTo(1));
@@ -272,7 +270,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.MinuteStart, Is.EqualTo(0));
@@ -287,7 +285,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.HourStart, Is.EqualTo(9));
@@ -302,7 +300,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.DayStart, Is.EqualTo(1));
@@ -321,7 +319,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.Year, Is.EqualTo(2025));
@@ -335,7 +333,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         using (Assert.EnterMultipleScope())
         {
@@ -355,7 +353,7 @@ public class CompleteBidirectionalTests
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         using (Assert.EnterMultipleScope())
         {
@@ -403,7 +401,7 @@ public class CompleteBidirectionalTests
             Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
                 $"Failed to parse: {illogicalInput}");
             var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-            var formatted = _formatter.Format(spec);
+            var formatted = NaturalLanguageFormatter.Format(spec);
 
             Assert.That(formatted, Is.EqualTo(expectedOutput),
                 $"Input: '{illogicalInput}' should format to '{expectedOutput}' but got '{formatted}'");
@@ -423,7 +421,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should format with ordinal
         Assert.That(formatted, Is.EqualTo("every month on the 15th"));
@@ -444,7 +442,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should preserve ordinal in output
         Assert.That(formatted, Is.EqualTo(natural));
@@ -461,7 +459,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.HourList, Is.EquivalentTo(new[] { 9, 12, 15, 18 }));
@@ -475,7 +473,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should expand and re-compact
         Assert.That(formatted, Is.EqualTo("every day in january-march,july,october-december"));
@@ -491,7 +489,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         Assert.That(formatted, Is.EqualTo(natural));
         Assert.That(spec.HourStart, Is.EqualTo(9));
@@ -515,7 +513,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(input, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Verify ordinals are used (main goal of this test)
         Assert.That(formatted, Does.Contain("on the 15th"));
@@ -535,7 +533,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should format as list of days
         Assert.That(formatted, Is.EqualTo(natural));
@@ -548,7 +546,7 @@ public class CompleteBidirectionalTests
         var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-        var formatted = _formatter.Format(spec);
+        var formatted = NaturalLanguageFormatter.Format(spec);
 
         // Should format as range of days
         Assert.That(formatted, Is.EqualTo(natural));

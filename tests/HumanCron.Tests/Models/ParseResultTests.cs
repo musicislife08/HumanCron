@@ -1,3 +1,4 @@
+using HumanCron.Cron;
 using HumanCron.Converters.Duration;
 using HumanCron.Converters.Unix;
 using HumanCron.Models;
@@ -107,14 +108,10 @@ public class ParseResultTests
     }
 
     [Test]
-    public void IntervalThatCannotBeDetermined_IsNotSupportedByTarget()
+    public void StepLongerThanItsField_IsNotSupportedByTarget()
     {
-        // NCrontabParser has the same branch, but its interval detection never reaches it
-        Assert.Multiple(() =>
-        {
-            Assert.That(Reason(UnixCronConverter.Create().ToNaturalLanguage("*/2000 * * * *")), Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
-            Assert.That(Reason(new QuartzCronParser().Parse("0 */0 * * * ?")), Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
-        });
+        Assert.That(Reason(UnixCronConverter.Create().ToNaturalLanguage("*/2000 * * * *")), Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
+        Assert.That(Reason(CronReader.Read("0 */0 * * * ?", CronDialect.Quartz)), Is.EqualTo(ParseErrorReason.NotUnderstood), "Quartz refuses a step of 0");
     }
 
     [Test]

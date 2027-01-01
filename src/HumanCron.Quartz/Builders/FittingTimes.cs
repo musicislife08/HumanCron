@@ -35,7 +35,10 @@ internal static class FittingTimes
             where !mustExist || clock.Count > 0
             select (LocalDateTime?)run).FirstOrDefault();
 
-    private static IEnumerable<LocalTime> TimesOfDay(CronSchedule schedule) =>
+    /// <summary>
+    /// The times at which a schedule runs on each of its days, in order
+    /// </summary>
+    public static IEnumerable<LocalTime> TimesOfDay(CronSchedule schedule) =>
         from hour in schedule.Hours.Values(0, 23)
         from minute in schedule.Minutes.Values(0, 59)
         from second in schedule.Seconds.Values(0, 59)

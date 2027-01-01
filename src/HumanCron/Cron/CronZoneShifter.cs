@@ -224,7 +224,7 @@ internal static class CronZoneShifter
         // The days as they are written now, when the month does not change. This keeps steps such as 2-16/3.
         CronSchedule? written = schedule.Day switch
         {
-            DaysOfWeek weekdays => inYear with { Day = new DaysOfWeek(weekdays.Days.Select(day => (DayOfWeek)(((int)day + distance + 7) % 7)).Order().ToList()) },
+            DaysOfWeek weekdays => inYear with { Day = weekdays with { Days = weekdays.Days.Select(day => (DayOfWeek)(((int)day + distance + 7) % 7)).Order().ToList() } },
             DaysOfMonth days when days.Days.Values(1, 31) is var old && old[0] + distance >= 1 && old[^1] + distance <= 31 =>
                 inYear with { Day = days with { Days = Move(days.Days, old, old.Select(day => day + distance).ToList(), 31) } },
             _ => null
@@ -254,6 +254,12 @@ internal static class CronZoneShifter
         if (target.HasSpecialDays)
         {
             yield return inMonths with { Day = new LastDay(DateTime.DaysInMonth(days[0].Year, days[0].Month) - days[0].Day) };
+        }
+
+        if (target.LastDayInList && days.Where(date => date.Day < DateTime.DaysInMonth(date.Year, date.Month)).Select(date => date.Day).Distinct().Order().ToList() is
+                { Count: > 0 } besidesLast)
+        {
+            yield return inMonths with { Day = new DaysAndLastDay(besidesLast) };
         }
     }
 

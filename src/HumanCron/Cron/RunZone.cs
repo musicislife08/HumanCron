@@ -15,5 +15,10 @@ internal sealed record RunZone(DateTimeZone Zone, string Name, string Where)
     /// </summary>
     public static readonly RunZone Utc = new(DateTimeZone.Utc, "UTC", "in UTC");
 
+    /// <summary>
+    /// A zone that a job carries, or that of a person
+    /// </summary>
+    public static RunZone Of(DateTimeZone zone) => new(zone, zone.Id, $"in {zone.Id}");
+
     public static RunZone OfServer(DateTimeZone zone) => new(zone, $"the server ({zone.Id})", $"on the server ({zone.Id})");
 }

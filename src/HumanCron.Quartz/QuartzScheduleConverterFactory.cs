@@ -1,5 +1,4 @@
 using System;
-using HumanCron.Formatting;
 using HumanCron.Parsing;
 using HumanCron.Quartz.Abstractions;
 using HumanCron.Quartz.Converters;
@@ -35,14 +34,12 @@ public static class QuartzScheduleConverterFactory
     public static IQuartzScheduleConverter Create()
     {
         var parser = new NaturalLanguageParser();
-        var formatter = new NaturalLanguageFormatter();
         var localTimeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault()
             ?? throw new InvalidOperationException(
                 "Could not determine system timezone. NodaTime TZDB data may be corrupted.");
 
         return new QuartzScheduleConverter(
             parser,
-            formatter,
             SystemClock.Instance,
             localTimeZone
         );

@@ -82,6 +82,16 @@ internal sealed record QuartzRecurrence(int Interval, IntervalUnit Unit, CronSch
         select date;
 
     /// <summary>
+    /// The runs when it counts from its first one, as far as Quartz plans ahead. They are on the clock, so one that the clocks skip is included.
+    /// </summary>
+    public IEnumerable<LocalDateTime> Runs(LocalDateTime firstRun) =>
+        from date in Dates(firstRun.Date)
+        from time in NamesStart ? FittingTimes.TimesOfDay(Fitting) : [firstRun.TimeOfDay]
+        let run = LocalDate.FromDateOnly(date) + time
+        where run >= firstRun
+        select run;
+
+    /// <summary>
     /// The smallest gap between two runs
     /// </summary>
     public TimeSpan ShortestGap(LocalDate start)

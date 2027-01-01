@@ -1,8 +1,6 @@
 using HumanCron.Abstractions;
 using HumanCron.Cron;
-using HumanCron.Formatting;
 using HumanCron.Models;
-using HumanCron.Models.Internal;
 using HumanCron.Parsing;
 using NodaTime;
 using System;
@@ -15,31 +13,27 @@ namespace HumanCron.Converters.Unix;
 /// <remarks>
 /// Implements the core IHumanCronConverter interface using:
 /// - CronTranslator: text → Unix cron in the server's time zone, or an error
-/// - UnixCronParser: Unix cron → ScheduleSpec
-/// - NaturalLanguageFormatter: ScheduleSpec → text
+/// - CronExplainer: Unix cron → text in the server's or the reader's time zone, or an error
 /// </remarks>
 public sealed class UnixCronConverter : IHumanCronConverter
 {
     private readonly CronTranslator _translator;
-    private readonly IScheduleFormatter _formatter;
-    private readonly UnixCronParser _cronParser;
+    private readonly CronExplainer _explainer;
     private readonly DateTimeZone _localTimeZone;
 
     /// <summary>
     /// Internal constructor for dependency injection (tests only)
     /// </summary>
     /// <param name="parser">Natural language parser (text → ScheduleSpec)</param>
-    /// <param name="formatter">Natural language formatter (ScheduleSpec → text)</param>
     /// <param name="clock">Clock for date/time operations (SystemClock.Instance in production, FakeClock in tests)</param>
     /// <param name="localTimeZone">Server's local timezone for cron execution (GetSystemDefault() in production, explicit timezone in tests)</param>
-    internal UnixCronConverter(IScheduleParser parser, IScheduleFormatter formatter, IClock clock, DateTimeZone localTimeZone)
+    internal UnixCronConverter(IScheduleParser parser, IClock clock, DateTimeZone localTimeZone)
     {
         ArgumentNullException.ThrowIfNull(parser);
         ArgumentNullException.ThrowIfNull(clock);
-        _formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
         _localTimeZone = localTimeZone ?? throw new ArgumentNullException(nameof(localTimeZone));
         _translator = new CronTranslator(parser, clock, localTimeZone, CronDialect.Unix);
-        _cronParser = new UnixCronParser();
+        _explainer = new CronExplainer(CronDialect.Unix, clock);
     }
 
     /// <summary>
@@ -53,7 +47,6 @@ public sealed class UnixCronConverter : IHumanCronConverter
 
         return new UnixCronConverter(
             new NaturalLanguageParser(),
-            new NaturalLanguageFormatter(),
             SystemClock.Instance,
             localTimeZone
         );
@@ -96,31 +89,13 @@ public sealed class UnixCronConverter : IHumanCronConverter
     }
 
     /// <inheritdoc/>
-    public ParseResult<string> ToNaturalLanguage(string cronExpression)
+    public ParseResult<string> ToNaturalLanguage(string cronExpression) => _explainer.Explain(cronExpression);
+
+    /// <inheritdoc/>
+    public ParseResult<string> ToNaturalLanguage(string cronExpression, DateTimeZone readerTimeZone)
     {
-        if (string.IsNullOrWhiteSpace(cronExpression))
-        {
-            return new ParseResult<string>.Error("Cron expression cannot be empty", ParseErrorReason.NotUnderstood);
-        }
+        ArgumentNullException.ThrowIfNull(readerTimeZone);
 
-        if (cronExpression.Length > CronTranslator.MaxInputLength)
-        {
-            return new ParseResult<string>.Error(
-                $"Cron expression exceeds maximum length of {CronTranslator.MaxInputLength} characters", ParseErrorReason.NotUnderstood);
-        }
-
-        // Step 1: Parse Unix cron → ScheduleSpec
-        var parseResult = _cronParser.Parse(cronExpression);
-        if (parseResult is ParseResult<ScheduleSpec>.Error parseError)
-        {
-            return new ParseResult<string>.Error(
-                $"Failed to parse cron expression: {parseError.Message}", parseError.Reason, parseError.Exception);
-        }
-
-        var parsed = (ParseResult<ScheduleSpec>.Success)parseResult;
-
-        // Step 2: Format ScheduleSpec → natural language
-        var naturalLanguage = _formatter.Format(parsed.Value);
-        return new ParseResult<string>.Success(naturalLanguage) { Warnings = parsed.Warnings };
+        return _explainer.Explain(cronExpression, RunZone.OfServer(_localTimeZone), readerTimeZone);
     }
 }

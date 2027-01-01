@@ -1,5 +1,4 @@
 using HumanCron.Converters.Unix;
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Parsing;
 using NodaTime;
@@ -20,7 +19,7 @@ internal static class UnixConverting
         TranslationMode mode = TranslationMode.Strict, TimeSpan? minInterval = null, Instant? now = null)
     {
         var converter = new UnixCronConverter(
-            new NaturalLanguageParser(), new NaturalLanguageFormatter(), new FakeClock(now ?? Now), DateTimeZoneProviders.Tzdb[server]);
+            new NaturalLanguageParser(), new FakeClock(now ?? Now), DateTimeZoneProviders.Tzdb[server]);
 
         return converter.ToCron(phrase, new ScheduleParserOptions
         {

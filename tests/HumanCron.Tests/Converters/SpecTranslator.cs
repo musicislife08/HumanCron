@@ -1,7 +1,6 @@
 using HumanCron.Abstractions;
 using HumanCron.Converters.Unix;
 using HumanCron.Cron;
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
@@ -15,7 +14,7 @@ namespace HumanCron.Tests.Converters;
 internal sealed class SpecTranslator(IClock clock, DateTimeZone server)
 {
     public ParseResult<string> Build(ScheduleSpec spec) =>
-        new UnixCronConverter(new FixedParser(spec), new NaturalLanguageFormatter(), clock, server)
+        new UnixCronConverter(new FixedParser(spec), clock, server)
             .ToCron("spec", new ScheduleParserOptions { TimeZone = spec.TimeZone });
 
     private sealed class FixedParser(ScheduleSpec spec) : IScheduleParser

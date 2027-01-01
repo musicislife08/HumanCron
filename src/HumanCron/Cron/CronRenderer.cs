@@ -64,6 +64,7 @@ internal static class CronRenderer
     /// </summary>
     public static string? UnsupportedDay(DayRule rule, CronDialect dialect) => rule switch
     {
+        EitherDay or BothDays => "days that are chosen in two ways at the same time", // HumanCron reads these, but no phrase leads to them
         WeekdaysInWeeks or WeekdaysOnDates when !dialect.BothDayFieldsMatch => "a weekday and a date at the same time",
         DaysAndLastDay when !dialect.LastDayInList => "the last day of the month together with other days",
         _ when dialect.HasSpecialDays => null,

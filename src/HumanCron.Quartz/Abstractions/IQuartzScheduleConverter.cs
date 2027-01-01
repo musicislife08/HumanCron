@@ -98,22 +98,51 @@ public interface IQuartzScheduleConverter
         CronTriggerMisfireInstruction misfireInstruction = CronTriggerMisfireInstruction.SmartPolicy);
 
     /// <summary>
-    /// Convert Quartz schedule builder back to natural language
-    /// Supports CronScheduleBuilder and CalendarIntervalScheduleBuilder. A recurrence rule is an error for now.
+    /// Say when a Quartz schedule runs, in its own time zone
     /// </summary>
-    /// <param name="scheduleBuilder">Quartz schedule builder (CronScheduleBuilder or CalendarIntervalScheduleBuilder)</param>
-    /// <returns>ParseResult with natural language schedule string</returns>
+    /// <remarks>
+    /// A schedule does not know when it starts. For one that counts from its start, such as every 2 weeks, the phrase does not say in which
+    /// weeks it runs. <see cref="ToNaturalLanguage(ITrigger, DateTimeZone)"/> also names the next run.
+    /// </remarks>
+    /// <param name="scheduleBuilder">A cron, recurrence or calendar interval schedule</param>
+    /// <returns>
+    /// A phrase that runs at exactly the same times. When there is none, an Error with the reason NotSupportedByTarget, whose message
+    /// says what the schedule does.
+    /// </returns>
     /// <example>
     /// <code>
     /// var builder = CronScheduleBuilder.Create("0 0 14 * * ?");
     /// var result = converter.ToNaturalLanguage(builder);
     /// if (result is ParseResult&lt;string&gt;.Success success)
     /// {
-    ///     Console.WriteLine(success.Value); // "1d at 2pm"
+    ///     Console.WriteLine(success.Value); // "every day at 2pm"
     /// }
     /// </code>
     /// </example>
     ParseResult<string> ToNaturalLanguage(IScheduleBuilder? scheduleBuilder);
+
+    /// <summary>
+    /// Say when a Quartz trigger runs
+    /// </summary>
+    /// <param name="trigger">A trigger with a cron schedule, a recurrence rule or a calendar interval</param>
+    /// <param name="readerTimeZone">The time zone of whoever reads the phrase (null = the time zone of the trigger). Hours and days both move.</param>
+    /// <returns>
+    /// A phrase that runs at exactly the same times. Its warnings have what the phrase cannot say:
+    /// <see cref="ParseWarningKind.StartTimeRequired"/> when the trigger starts later or counts from its start, with the next run, and
+    /// <see cref="ParseWarningKind.ClockChange"/> when the times move for the reader during the year.
+    /// An Error with the reason NotSupportedByTarget when no phrase says it, and for triggers with an end time or a calendar. The message says
+    /// what the trigger does.
+    /// </returns>
+    /// <example>
+    /// <code>
+    /// var trigger = await scheduler.GetTrigger(new TriggerKey("report"));
+    /// if (trigger is not null &amp;&amp; converter.ToNaturalLanguage(trigger, userTimeZone) is ParseResult&lt;string&gt;.Success success)
+    /// {
+    ///     Console.WriteLine(success.Value); // "every 2 weeks on friday at 5pm"
+    /// }
+    /// </code>
+    /// </example>
+    ParseResult<string> ToNaturalLanguage(ITrigger trigger, DateTimeZone? readerTimeZone = null);
 
     /// <summary>
     /// Create a pre-configured TriggerBuilder with schedule, start time, and misfire handling already set

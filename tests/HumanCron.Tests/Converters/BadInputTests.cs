@@ -1,4 +1,5 @@
 using HumanCron.Converters.Unix;
+using HumanCron.Hangfire;
 using HumanCron.Models;
 using HumanCron.NCrontab.Converters;
 using HumanCron.Parsing;
@@ -132,5 +133,7 @@ public class BadInputTests
     {
         Assert.DoesNotThrow(() => UnixCronConverter.Create().ToNaturalLanguage(expression), "Unix");
         Assert.DoesNotThrow(() => NCrontabConverter.Create().ToNaturalLanguage($"0 {expression}"), "NCrontab");
+        Assert.DoesNotThrow(() => HangfireCronConverter.Create().ToNaturalLanguage(expression), "Hangfire");
+        Assert.DoesNotThrow(() => HangfireCronConverter.Create().ToNaturalLanguage(expression, DateTimeZone.Utc, DateTimeZoneProviders.Tzdb["Asia/Tokyo"]), "Hangfire");
     }
 }

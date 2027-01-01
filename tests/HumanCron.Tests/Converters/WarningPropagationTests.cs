@@ -1,5 +1,4 @@
 using HumanCron.Converters.Unix;
-using HumanCron.Formatting;
 using HumanCron.Hangfire;
 using HumanCron.Models;
 using HumanCron.NCrontab.Converters;
@@ -28,7 +27,7 @@ public class WarningPropagationTests
     public void Unix_KeepsParserWarnings()
     {
         var converter = new UnixCronConverter(
-            new WarningScheduleParser(), new NaturalLanguageFormatter(), SystemClock.Instance, DateTimeZone.Utc);
+            new WarningScheduleParser(), SystemClock.Instance, DateTimeZone.Utc);
 
         Assert.That(Warnings(converter.ToCron("every day", Options)), Is.EqualTo(new[] { WarningScheduleParser.Warning }));
     }
@@ -37,7 +36,7 @@ public class WarningPropagationTests
     public void NCrontab_KeepsParserWarnings()
     {
         var converter = new NCrontabConverter(
-            new WarningScheduleParser(), new NaturalLanguageFormatter(), SystemClock.Instance, DateTimeZone.Utc);
+            new WarningScheduleParser(), SystemClock.Instance, DateTimeZone.Utc);
 
         Assert.That(Warnings(converter.ToNCrontab("every day", Options)), Is.EqualTo(new[] { WarningScheduleParser.Warning }));
     }
@@ -45,7 +44,7 @@ public class WarningPropagationTests
     [Test]
     public void Hangfire_KeepsParserWarnings()
     {
-        var converter = new HangfireCronConverter(new WarningScheduleParser());
+        var converter = new HangfireCronConverter(new WarningScheduleParser(), SystemClock.Instance);
 
         Assert.That(Warnings(converter.ToHangfireCron("every day", Options)), Is.EqualTo(new[] { WarningScheduleParser.Warning }));
     }
@@ -55,7 +54,7 @@ public class WarningPropagationTests
     public void Quartz_KeepsParserWarningsOnce(string phrase)
     {
         var converter = new QuartzScheduleConverter(
-            new WarningScheduleParser(), new NaturalLanguageFormatter(), SystemClock.Instance, DateTimeZone.Utc);
+            new WarningScheduleParser(), SystemClock.Instance, DateTimeZone.Utc);
         var expected = new[] { WarningScheduleParser.Warning };
 
         Assert.Multiple(() =>

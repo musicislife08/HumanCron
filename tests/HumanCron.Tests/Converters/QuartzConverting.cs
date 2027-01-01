@@ -1,4 +1,3 @@
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.Parsing;
 using HumanCron.Quartz.Converters;
@@ -18,7 +17,7 @@ internal static class QuartzConverting
     public static readonly Instant Now = UnixConverting.Now;
 
     public static QuartzScheduleConverter Converter(Instant? now = null) => new(
-        new NaturalLanguageParser(), new NaturalLanguageFormatter(), new FakeClock(now ?? Now), DateTimeZone.Utc);
+        new NaturalLanguageParser(), new FakeClock(now ?? Now), DateTimeZone.Utc);
 
     public static ParseResult<IScheduleBuilder> Convert(
         string phrase, string user = "UTC", TranslationMode mode = TranslationMode.Strict, TimeSpan? minInterval = null, Instant? now = null) =>

@@ -1,4 +1,3 @@
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.NCrontab.Converters;
 using HumanCron.Parsing;
@@ -20,7 +19,7 @@ internal static class NCrontabConverting
         TranslationMode mode = TranslationMode.Strict, TimeSpan? minInterval = null)
     {
         var converter = new NCrontabConverter(
-            new NaturalLanguageParser(), new NaturalLanguageFormatter(), new FakeClock(Now), DateTimeZoneProviders.Tzdb[server]);
+            new NaturalLanguageParser(), new FakeClock(Now), DateTimeZoneProviders.Tzdb[server]);
 
         return converter.ToNCrontab(phrase, new ScheduleParserOptions
         {
