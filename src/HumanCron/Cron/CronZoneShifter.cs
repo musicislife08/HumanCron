@@ -22,13 +22,13 @@ internal static class CronZoneShifter
 
     /// <param name="schedule">The schedule in the user's zone</param>
     /// <param name="from">The user's zone</param>
-    /// <param name="to">The server's zone</param>
+    /// <param name="to">The zone it runs in</param>
     /// <param name="now">When the phrase is converted</param>
     /// <param name="target">The scheduler, for messages</param>
-    public static ParseResult<CronSchedule> Shift(CronSchedule schedule, DateTimeZone from, DateTimeZone to, Instant now, CronDialect target)
+    public static ParseResult<CronSchedule> Shift(CronSchedule schedule, DateTimeZone from, RunZone to, Instant now, CronDialect target)
     {
-        var difference = TimeSpan.FromSeconds(ZoneDifference.InSeconds(from, to, now));
-        if (MoveExactly(schedule, difference) is { } moved)
+        var difference = TimeSpan.FromSeconds(ZoneDifference.InSeconds(from, to.Zone, now));
+        if (MoveExactly(schedule, difference, target) is { } moved)
         {
             return new ParseResult<CronSchedule>.Success(moved);
         }
@@ -47,7 +47,7 @@ internal static class CronZoneShifter
             return Refuse(
                 $"{DescribeDistance(difference, from, to)}, so some of these runs fall in a different hour than the others on the server, " +
                 $"and {target.Name} needs the same minutes in every hour." +
-                (MoveExactly(oneMinute, difference) is not null
+                (MoveExactly(oneMinute, difference, target) is not null
                     ? $" It works when every run uses the same minute, for example minute {firstMinute} of each hour."
                     : ""));
         }
@@ -61,68 +61,70 @@ internal static class CronZoneShifter
     /// </summary>
     /// <param name="schedule">The schedule in the user's zone</param>
     /// <param name="from">The user's zone</param>
-    /// <param name="to">The server's zone</param>
+    /// <param name="to">The zone it runs in</param>
     /// <param name="now">When the phrase is converted</param>
     /// <param name="target">The scheduler, for messages</param>
-    public static MovedSchedule ShiftToNearest(CronSchedule schedule, DateTimeZone from, DateTimeZone to, Instant now, CronDialect target)
+    public static MovedSchedule ShiftToNearest(CronSchedule schedule, DateTimeZone from, RunZone to, Instant now, CronDialect target)
     {
-        var difference = TimeSpan.FromSeconds(ZoneDifference.InSeconds(from, to, now));
-        if (MoveExactly(schedule, difference) is { } exact)
+        var difference = TimeSpan.FromSeconds(ZoneDifference.InSeconds(from, to.Zone, now));
+        if (MoveExactly(schedule, difference, target) is { } exact)
         {
             return new MovedSchedule(exact, schedule, TimeSpan.Zero, []);
         }
 
-        var minutes = RoundTo(TimeSpan.FromMinutes(1), difference);
-        var rounding = minutes == difference ? null : DescribeSeconds(difference, from, to, target);
-        if ((MoveExactly(schedule, minutes) ?? KeepDay(schedule, minutes)?.OnServer) is null)
-        {
-            rounding = $"{DescribeDistance(difference, from, to)}, and {target.Name} needs the same minutes in every hour, so it can only move these runs by whole hours.";
-            return MoveByHours(schedule, difference, rounding, from, to, target);
-        }
-
-        return MoveNearly(schedule, minutes, difference, rounding, from, to, target);
+        // Whole hours keep the minutes of every hour, and with them how often it runs
+        return MoveNearly(
+                   schedule, TimeSpan.FromMinutes(1), difference, difference.Seconds == 0 ? [] : [DescribeSeconds(difference, from, to, target)], from, to, target)
+               ?? MoveNearly(
+                   schedule, TimeSpan.FromHours(1), difference,
+                   [$"{DescribeDistance(difference, from, to)}, and {target.Name} needs the same minutes in every hour, so it can only move these runs by whole hours."],
+                   from, to, target)
+               ?? throw new InvalidOperationException("Times that move by whole hours stay the same minutes in every hour.");
     }
 
     /// <summary>
-    /// Whole hours keep the minutes of every hour, and with them how often it runs. The nearest number of hours wins unless a run
-    /// would then be on another day for the user. Half an hour goes away from zero.
+    /// Moves a schedule by a whole number of minutes or hours near the difference. The nearest one wins unless a run would then be
+    /// on another day for the user, or the other one moves all runs alike. Null when neither gives the same minutes in every hour.
     /// </summary>
-    private static MovedSchedule MoveByHours(
-        CronSchedule schedule, TimeSpan difference, string rounding, DateTimeZone from, DateTimeZone to, CronDialect target)
+    private static MovedSchedule? MoveNearly(
+        CronSchedule schedule, TimeSpan unit, TimeSpan difference, IReadOnlyList<string> rounding, DateTimeZone from, RunZone to, CronDialect target)
     {
-        var hour = TimeSpan.FromHours(1);
-        var nearest = RoundTo(hour, difference);
-        var other = nearest > difference ? nearest - hour : nearest + hour;
-        var moves = new[] { nearest, other }.Select(hours => MoveNearly(schedule, hours, difference, rounding, from, to, target)).ToList();
+        var nearest = unit * Math.Round(difference / unit, MidpointRounding.AwayFromZero);
+        TimeSpan[] moves = nearest == difference ? [nearest] : [nearest, nearest > difference ? nearest - unit : nearest + unit];
+        var alike = (
+            from move in moves
+            let moved = MoveExactly(schedule, move, target)
+            where moved is not null
+            select new MovedSchedule(moved, schedule, move - difference, rounding)).ToList();
+        var kept = (
+            from move in moves
+            where MoveExactly(schedule, move, target) is null
+            let day = KeepDay(schedule, move, target)
+            where day is not null
+            let late = move - difference
+            select new MovedSchedule(
+                day.OnServer, day.ForUser, late + day.Late,
+                [.. rounding, $"{DescribeMidnight(CrossingTimes(schedule, difference, move), from, to, target)} {DescribeMoves(day.Moves, late)}"])).ToList();
 
-        return moves.Find(KeepsDayOfUser) ?? moves[0];
+        return alike.Find(KeepsDayOfUser) ?? kept.Find(KeepsDayOfUser) ?? alike.FirstOrDefault() ?? kept.FirstOrDefault();
     }
 
     private static bool KeepsDayOfUser(MovedSchedule moved) =>
         moved.ForUser.RunsEveryDay || ShiftTimes(moved.ForUser, moved.Late).All(time => time.Days == 0);
 
     /// <summary>
-    /// Moves a schedule by a rounded difference that it can move by, when its runs may keep their day
+    /// The times as they are on the server, or as they would be after rounding when only that moves one to another day
     /// </summary>
-    private static MovedSchedule MoveNearly(
-        CronSchedule schedule, TimeSpan move, TimeSpan difference, string? rounding, DateTimeZone from, DateTimeZone to, CronDialect target)
+    private static List<ShiftedTime> CrossingTimes(CronSchedule schedule, TimeSpan difference, TimeSpan move)
     {
-        var late = move - difference;
-        if (MoveExactly(schedule, move) is { } moved)
-        {
-            return new MovedSchedule(moved, schedule, late, [.. new[] { rounding }.OfType<string>()]);
-        }
-
-        var kept = KeepDay(schedule, move)
-                   ?? throw new InvalidOperationException("Times that move by whole hours stay the same minutes in every hour.");
-        var midnight = $"{DescribeMidnight(ShiftTimes(schedule, difference), from, to, target)} {DescribeMoves(kept.Moves, late)}";
-        return new MovedSchedule(kept.OnServer, kept.ForUser, late + kept.Late, [.. new[] { rounding, midnight }.OfType<string>()]);
+        var times = ShiftTimes(schedule, difference);
+        return times.Exists(time => time.Days != 0) ? times : ShiftTimes(schedule, move);
     }
 
     /// <summary>
     /// The schedule on the server, or null when cron cannot say it
     /// </summary>
-    private static CronSchedule? MoveExactly(CronSchedule schedule, TimeSpan difference)
+    private static CronSchedule? MoveExactly(CronSchedule schedule, TimeSpan difference, CronDialect target)
     {
         if (difference == TimeSpan.Zero)
         {
@@ -130,22 +132,30 @@ internal static class CronZoneShifter
         }
 
         var times = ShiftTimes(schedule, difference);
-        return difference.Seconds == 0 && FormsGrid(times.Select(time => time.Shifted)) && MoveDay(schedule, times) is { } day
-            ? WithTimes(schedule, times.Select(time => time.Shifted)) with { Day = day }
-            : null;
+        if (difference.Seconds != 0 || !FormsGrid(times.Select(time => time.Shifted)))
+        {
+            return null;
+        }
+
+        // Runs that are not all on the same other day can only move together when they run every day
+        var distance = times[0].Days;
+        var onDays = schedule.RunsEveryDay ? schedule
+            : times.Exists(time => time.Days != distance) ? null
+            : MoveDays(schedule, distance, target);
+        return onDays is null ? null : WithTimes(onDays, times.Select(time => time.Shifted));
     }
 
     /// <summary>
     /// Keeps the day, and moves the times that would leave it to its first or last hour on the server. Null when the times
     /// are then not the same minutes in every hour.
     /// </summary>
-    private static KeptDay? KeepDay(CronSchedule schedule, TimeSpan move)
+    private static KeptDay? KeepDay(CronSchedule schedule, TimeSpan move, CronDialect target)
     {
         // Zones can be more than a day apart. Then the day that is right for most runs is another one on the server.
         var times = ShiftTimes(schedule, move);
         var distance = times.MinBy(time => Math.Abs(time.Days))!.Days;
-        var movedDay = distance == 0 ? null : MoveDayBy(schedule, distance);
-        distance = movedDay is null ? 0 : distance;
+        var movedDays = MoveDays(schedule, distance, target);
+        distance = movedDays is null ? 0 : distance;
 
         var moves = times.Select(time =>
         {
@@ -161,7 +171,7 @@ internal static class CronZoneShifter
         }
 
         return new KeptDay(
-            WithTimes(schedule, moves.Select(time => time.OnServer)) with { Day = movedDay ?? schedule.Day },
+            WithTimes(movedDays ?? schedule, moves.Select(time => time.OnServer)),
             WithTimes(schedule, moves.Select(time => time.ForUser)),
             TimeSpan.FromDays(moves[0].Days),
             moves);
@@ -193,51 +203,58 @@ internal static class CronZoneShifter
     private static List<int> Minutes(IEnumerable<TimeOnly> times) => times.Select(time => time.Minute).Distinct().Order().ToList();
 
     /// <summary>
-    /// The nearest whole number of units. Half a unit goes away from zero.
+    /// The schedule on the days that are so many days later, or null when no cron of this scheduler runs on exactly those
     /// </summary>
-    private static TimeSpan RoundTo(TimeSpan unit, TimeSpan difference) => unit * Math.Round(difference / unit, MidpointRounding.AwayFromZero);
-
-    /// <summary>
-    /// The day rule on the server, or null when no rule is right in every month
-    /// </summary>
-    private static DayRule? MoveDay(CronSchedule schedule, IReadOnlyList<ShiftedTime> times)
+    private static CronSchedule? MoveDays(CronSchedule schedule, int distance, CronDialect target)
     {
-        var distance = times[0].Days;
-        var allMoveAlike = times.All(time => time.Days == distance);
-        if ((allMoveAlike && distance == 0) || schedule.RunsEveryDay)
+        if (distance == 0)
         {
-            return schedule.Day;
+            return schedule;
         }
 
-        return allMoveAlike ? MoveDayBy(schedule, distance) : null;
-    }
-
-    /// <summary>
-    /// The day rule for runs that all move to another day, or null when no rule is right in every month
-    /// </summary>
-    private static DayRule? MoveDayBy(CronSchedule schedule, int distance) => schedule.Day switch
-    {
-        DaysOfWeek weekdays when schedule.Year is null && schedule.Months.Values(1, 12).Count == 12 =>
-            new DaysOfWeek(weekdays.Days.Select(day => (DayOfWeek)(((int)day + distance + 7) % 7)).Order().ToList()),
-        DaysOfMonth days => MoveDaysOfMonth(schedule, days, distance),
-        _ => null
-    };
-
-    private static DaysOfMonth? MoveDaysOfMonth(CronSchedule schedule, DaysOfMonth days, int distance)
-    {
-        var oldDays = days.Days.Values(1, 31);
-        var newDays = oldDays.Select(day => day + distance).ToList();
-        if (newDays[0] < 1 || newDays[^1] > 31)
+        var dates = schedule.SampleDatesMovedBy(distance).ToList();
+        var years = dates.Select(date => date.Year).Distinct().ToList();
+        if (years.Count == 0 || (schedule.Year is not null && years.Count > 1))
         {
             return null;
         }
 
-        // The 28th at 11pm cannot become the 29th, which February rarely has. The 31st at 1am cannot become the
-        // 30th, which April has too.
-        var moved = days with { Days = Move(days.Days, oldDays, newDays, 31) };
-        return (schedule with { Day = moved }).SampleDates().SequenceEqual(schedule.SampleDates().Select(date => date.AddDays(distance)))
-            ? moved
-            : null;
+        var inYear = schedule.Year is null ? schedule : schedule with { Year = years[0] };
+
+        // The days as they are written now, when the month does not change. This keeps steps such as 2-16/3.
+        CronSchedule? written = schedule.Day switch
+        {
+            DaysOfWeek weekdays => inYear with { Day = new DaysOfWeek(weekdays.Days.Select(day => (DayOfWeek)(((int)day + distance + 7) % 7)).Order().ToList()) },
+            DaysOfMonth days when days.Days.Values(1, 31) is var old && old[0] + distance >= 1 && old[^1] + distance <= 31 =>
+                inYear with { Day = days with { Days = Move(days.Days, old, old.Select(day => day + distance).ToList(), 31) } },
+            _ => null
+        };
+
+        return new[] { written }.OfType<CronSchedule>().Concat(ListDays(inYear, dates, target)).FirstOrDefault(moved => moved.SampleDates().SequenceEqual(dates));
+    }
+
+    /// <summary>
+    /// Every cron chooses months, dates and weekdays. If one runs on exactly these days, then so does one that lists only what
+    /// occurs in them. So when none of these does, no cron can.
+    /// </summary>
+    private static IEnumerable<CronSchedule> ListDays(CronSchedule schedule, IReadOnlyList<DateOnly> days, CronDialect target)
+    {
+        var months = days.Select(date => date.Month).Distinct().Order().ToList();
+        var inMonths = schedule with { Months = months.SequenceEqual(schedule.Months.Values(1, 12)) ? schedule.Months : new ValueList(months) };
+        var dates = new DaysOfMonth(new ValueList(days.Select(date => date.Day).Distinct().Order().ToList()));
+        var weekdays = days.Select(date => date.DayOfWeek).Distinct().Order().ToList();
+
+        yield return inMonths with { Day = dates };
+        yield return inMonths with { Day = new DaysOfWeek(weekdays) };
+        if (target.BothDayFieldsMatch)
+        {
+            yield return inMonths with { Day = new WeekdaysOnDates(dates, weekdays) };
+        }
+
+        if (target.HasSpecialDays)
+        {
+            yield return inMonths with { Day = new LastDay(DateTime.DaysInMonth(days[0].Year, days[0].Month) - days[0].Day) };
+        }
     }
 
     /// <summary>
@@ -257,17 +274,17 @@ internal static class CronZoneShifter
             : new ValueList(newValues);
     }
 
-    private static string DescribeDistance(TimeSpan difference, DateTimeZone from, DateTimeZone to) =>
-        $"The clocks in {from.Id} and on the server ({to.Id}) are {PhraseText.Duration(difference)} apart";
+    private static string DescribeDistance(TimeSpan difference, DateTimeZone from, RunZone to) =>
+        $"The clocks in {from.Id} and {to.Where} are {PhraseText.Duration(difference)} apart";
 
-    private static string DescribeSeconds(TimeSpan difference, DateTimeZone from, DateTimeZone to, CronDialect target) =>
+    private static string DescribeSeconds(TimeSpan difference, DateTimeZone from, RunZone to, CronDialect target) =>
         $"{DescribeDistance(difference, from, to)}, and {target.Name} can only move a schedule by whole minutes.";
 
-    private static string DescribeMidnight(IReadOnlyList<ShiftedTime> times, DateTimeZone from, DateTimeZone to, CronDialect target)
+    private static string DescribeMidnight(IReadOnlyList<ShiftedTime> times, DateTimeZone from, RunZone to, CronDialect target)
     {
         var crossing = times.First(time => time.Days != 0);
         var otherDay = PhraseText.OtherDay(crossing.Days);
-        var problem = $"{PhraseText.Time(crossing.Original)} in {from.Id} is {crossing.Name} on the server ({to.Id})";
+        var problem = $"{PhraseText.Time(crossing.Original)} in {from.Id} is {crossing.Name} {to.Where}";
         var reason = times.FirstOrDefault(time => time.Days != crossing.Days) is { } other
             ? $"but {PhraseText.Time(other.Original)} is {(other.Days == 0 ? "still on the same day" : PhraseText.OtherDay(other.Days))}, and {target.Name} cannot do both."
             : $"and {target.Name} cannot move these days to {otherDay}.";

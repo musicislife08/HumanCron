@@ -36,7 +36,7 @@ public class ShiftedFireTimesTests
         {
             var schedule = RandomSchedule(random);
             var zones = random.GetItems(Zones, 2);
-            if (CronZoneShifter.Shift(schedule, zones[0], zones[1], start, CronDialect.Unix) is not ParseResult<CronSchedule>.Success(var shifted))
+            if (CronZoneShifter.Shift(schedule, zones[0], RunZone.OfServer(zones[1]), start, CronDialect.Unix) is not ParseResult<CronSchedule>.Success(var shifted))
             {
                 refused++;
                 CheckNearest(schedule, zones[0], zones[1], start, end);
@@ -60,7 +60,7 @@ public class ShiftedFireTimesTests
 
     private static void CheckNearest(CronSchedule schedule, DateTimeZone user, DateTimeZone server, Instant start, Instant end)
     {
-        var moved = CronZoneShifter.ShiftToNearest(schedule, user, server, start, CronDialect.Unix);
+        var moved = CronZoneShifter.ShiftToNearest(schedule, user, RunZone.OfServer(server), start, CronDialect.Unix);
         var description = $"{QuartzText.Write(schedule)} in {user} became {QuartzText.Write(moved.OnServer)} in {server}: {string.Join(' ', moved.Problems)}";
         var late = NodaTime.Duration.FromTimeSpan(moved.Late);
 

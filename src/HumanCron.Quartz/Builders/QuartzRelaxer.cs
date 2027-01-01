@@ -140,32 +140,24 @@ internal static class QuartzRelaxer
 
         var relaxed = ScheduleRelaxer.Relax(spec, CronDialect.QuartzCronOnly);
         var moved = CronZoneShifter.ShiftToNearest(
-            relaxed.Schedule.RunBy(CronDialect.Quartz), spec.TimeZone, DateTimeZone.Utc, now.ToInstant(), CronDialect.QuartzCronOnly);
+            relaxed.Schedule.RunBy(CronDialect.Quartz), spec.TimeZone, RunZone.Utc, now.ToInstant(), CronDialect.QuartzCronOnly);
         if (FittingTimes.FindNext(moved.OnServer, now.WithZone(DateTimeZone.Utc)) is null)
         {
             return null;
         }
 
-        string[] problems = [.. relaxed.Problems, .. moved.Problems.Select(NameUtc)];
+        string[] problems = [.. relaxed.Problems, .. moved.Problems];
         if (problems.Length > 0)
         {
             problems = [$"This computer does not recognize the time zone '{spec.TimeZone.Id}', so Quartz uses cron in UTC.", .. problems];
         }
 
         var plan = QuartzPlanner.PlanCron(moved.OnServer, DateTimeZone.Utc);
-        var clockChange = ClockChangeDetector.Detect(moved.ForUser, spec.TimeZone, DateTimeZone.Utc, now.ToInstant(), moved.Late) is { } change
-            ? change with { Message = NameUtc(change.Message) }
-            : null;
+        var clockChange = ClockChangeDetector.Detect(moved.ForUser, spec.TimeZone, RunZone.Utc, now.ToInstant(), moved.Late);
         return new QuartzRelaxedPlan(
             plan with { Warnings = [.. new[] { SkippedDateDetector.Detect(moved.ForUser, CronDialect.Quartz), clockChange }.OfType<ParseWarning>()] },
             new Adjustment(problems, ScheduleDescription.Describe(moved.ForUser, relaxed.NamesMidnight, moved.Late)));
     }
-
-    /// <summary>
-    /// Here UTC is the zone of the trigger, whatever the zone of the server is
-    /// </summary>
-    private static string NameUtc(string text) => text
-        .Replace("on the server (UTC)", "in UTC", StringComparison.Ordinal).Replace("the server (UTC)", "UTC", StringComparison.Ordinal);
 
     /// <summary>
     /// "every 10 days on monday" is about every 10 days, so every 2 weeks. With several weekdays, the count stays and days that

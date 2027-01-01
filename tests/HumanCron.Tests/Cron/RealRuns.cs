@@ -12,23 +12,23 @@ namespace HumanCron.Tests.Cron;
 /// <param name="Times">The times on each of them</param>
 internal sealed record RealRuns(IReadOnlyList<DateOnly> Dates, IReadOnlyList<TimeOnly> Times)
 {
-    // Tests run at the same time, and each distinct cron text has to run only once
-    private static readonly ConcurrentDictionary<(string Cron, bool IsNCrontab), Lazy<RealRuns>> Cache = [];
+    // Tests run at the same time, and many cron texts share their days or their times. Each of these has to run only once.
+    private static readonly ConcurrentDictionary<(string Days, bool IsNCrontab), Lazy<IReadOnlyList<DateOnly>>> AllDates = [];
+    private static readonly ConcurrentDictionary<(string Time, bool IsNCrontab), Lazy<IReadOnlyList<TimeOnly>>> AllTimes = [];
 
-    public static RealRuns Of(string cron, CronDialect dialect) =>
-        Cache.GetOrAdd((cron, dialect == CronDialect.NCrontab), _ => new Lazy<RealRuns>(() => Run(cron, dialect))).Value;
-
-    private static RealRuns Run(string cron, CronDialect dialect)
+    public static RealRuns Of(string cron, CronDialect dialect)
     {
         var fields = cron.Split(' ');
-        string[] time = fields[..^3];
-        string[] days = fields[^3..];
-        var midnight = string.Join(' ', time.Select(_ => "0"));
-        var end = AskedPhrase.Last.ToDateTime(TimeOnly.MaxValue);
+        var time = string.Join(' ', fields[..^3]);
+        var days = string.Join(' ', fields[^3..]);
+        var midnight = dialect == CronDialect.NCrontab ? "0 0 0" : "0 0";
+        var end = LocalDateTime.FromDateTime(AskedPhrase.Last.ToDateTime(TimeOnly.MaxValue));
 
         return new RealRuns(
-            [.. Run($"{midnight} {string.Join(' ', days)}", dialect, LocalDateTime.FromDateTime(end)).Select(run => run.Date.ToDateOnly())],
-            [.. Run($"{string.Join(' ', time)} * * *", dialect, new LocalDateTime(2000, 1, 1, 23, 59, 59)).Select(run => run.TimeOfDay.ToTimeOnly())]);
+            AllDates.GetOrAdd((days, dialect == CronDialect.NCrontab), _ => new Lazy<IReadOnlyList<DateOnly>>(
+                () => [.. Run($"{midnight} {days}", dialect, end).Select(run => run.Date.ToDateOnly())])).Value,
+            AllTimes.GetOrAdd((time, dialect == CronDialect.NCrontab), _ => new Lazy<IReadOnlyList<TimeOnly>>(
+                () => [.. Run($"{time} * * *", dialect, new LocalDateTime(2000, 1, 1, 23, 59, 59)).Select(run => run.TimeOfDay.ToTimeOnly())])).Value);
     }
 
     private static IReadOnlyList<LocalDateTime> Run(string cron, CronDialect dialect, LocalDateTime end)

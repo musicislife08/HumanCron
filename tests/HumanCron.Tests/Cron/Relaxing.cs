@@ -1,4 +1,5 @@
 using HumanCron.Cron;
+using HumanCron.Cron.Relaxed;
 using HumanCron.Models;
 using HumanCron.Parsing;
 using HumanCron.Tests.Parsing;
@@ -15,8 +16,14 @@ internal static class Relaxing
 
     public static string Cron(string phrase, CronDialect dialect) => Render(Relax(phrase, dialect).Schedule, dialect, phrase);
 
+    /// <summary>
+    /// The warnings when no time zone changes the schedule too
+    /// </summary>
+    public static IReadOnlyList<ParseWarning> Warnings(this RelaxedSchedule relaxed) =>
+        new Adjustment(relaxed.Problems, ScheduleDescription.Describe(relaxed.Schedule, relaxed.NamesMidnight)).Warnings;
+
     public static IReadOnlyList<string> Messages(string phrase, CronDialect dialect) =>
-        Relax(phrase, dialect).Warnings.Select(warning => warning.Message).ToList();
+        Relax(phrase, dialect).Warnings().Select(warning => warning.Message).ToList();
 
     public static string Render(CronSchedule schedule, CronDialect dialect, string phrase)
     {

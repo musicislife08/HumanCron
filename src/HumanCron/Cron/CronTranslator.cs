@@ -57,7 +57,7 @@ internal sealed class CronTranslator
     private ParseResult<string> TranslateRelaxed(ScheduleSpec spec, MinIntervalFloor? floor)
     {
         var relaxed = ScheduleRelaxer.Relax(spec, _dialect);
-        var runTimeZone = _serverTimeZone ?? spec.TimeZone;
+        var runTimeZone = RunZone.OfServer(_serverTimeZone ?? spec.TimeZone);
         var now = _clock.GetCurrentInstant();
         var moved = CronZoneShifter.ShiftToNearest(relaxed.Schedule, spec.TimeZone, runTimeZone, now, _dialect);
         var adjustment = new Adjustment(
@@ -93,7 +93,7 @@ internal sealed class CronTranslator
 
         // Step 2: Move to the server's zone and write it
         var userTimeZone = spec.TimeZone;
-        var runTimeZone = _serverTimeZone ?? userTimeZone;
+        var runTimeZone = RunZone.OfServer(_serverTimeZone ?? userTimeZone);
         var now = _clock.GetCurrentInstant();
         var shiftResult = CronZoneShifter.Shift(schedule, userTimeZone, runTimeZone, now, _dialect);
         if (shiftResult is ParseResult<CronSchedule>.Error shiftError)

@@ -88,6 +88,8 @@ public partial class RelaxedPromiseTests
     private static IEnumerable<string> CheckTarget(string target, string phrase, string[][] zonePairs)
     {
         IReadOnlyList<LocalDate>? daysInOneZone = null;
+        string? inOneZone = null;
+        var strictInOneZone = (Convert(target, phrase, "UTC", "UTC", TranslationMode.Strict) as ParseResult<string>.Success)?.Value;
 
         // Hangfire stores the zone, so nothing moves
         foreach (var pair in target == "Hangfire" ? zonePairs[..1] : zonePairs)
@@ -114,6 +116,21 @@ public partial class RelaxedPromiseTests
             }
 
             var move = Move(user, server);
+            inOneZone ??= relaxed.Value;
+            foreach (var fault in CheckMove(target, inOneZone, relaxed.Value, move))
+            {
+                yield return $"{fault}: {context}";
+            }
+
+            if (strictInOneZone is not null)
+            {
+                var strict = (Convert(target, phrase, user, server, TranslationMode.Strict) as ParseResult<string>.Success)?.Value;
+                foreach (var fault in CheckMove(target, strictInOneZone, strict, move))
+                {
+                    yield return $"strict mode, {strict ?? "refused"}, {fault}: {context}";
+                }
+            }
+
             var days = Days(target, relaxed.Value, move);
             daysInOneZone ??= days;
             if (!days.SequenceEqual(daysInOneZone))
@@ -127,6 +144,86 @@ public partial class RelaxedPromiseTests
             }
         }
     }
+
+    /// <summary>
+    /// Looks for a cron that runs at exactly the moved times. Where there is one, the result must run like it. Uses the runs
+    /// of the engines and no code of the library.
+    /// </summary>
+    /// <param name="target">The scheduler</param>
+    /// <param name="original">The cron without a move</param>
+    /// <param name="moved">The cron after the move, or null when it is refused</param>
+    /// <param name="move">The time from the user's zone to the server's</param>
+    private static IEnumerable<string> CheckMove(string target, string original, string? moved, Period move)
+    {
+        if (move.Equals(Period.Zero))
+        {
+            yield break;
+        }
+
+        if (ExactMoves.GetOrAdd((original, target == "NCrontab", move), static key => FindExactMove(key.Cron, key.IsNCrontab, key.Move)) is not { } exact)
+        {
+            if (moved is not null && RunsOfMinutes(moved, target == "NCrontab") is var inexact &&
+                ShiftRuns(RunsOfMinutes(original, target == "NCrontab"), move) is { } expected && IsSame(inexact, expected))
+            {
+                yield return "the search for an exact cron misses this one";
+            }
+        }
+        else if (moved is null || !IsSame(RunsOfMinutes(moved, target == "NCrontab"), RunsOfMinutes(exact, target == "NCrontab")))
+        {
+            yield return $"{exact} is exact";
+        }
+    }
+
+    private static readonly ConcurrentDictionary<(string Cron, bool IsNCrontab, Period Move), string?> ExactMoves = [];
+
+    private static string? FindExactMove(string cron, bool isNCrontab, Period move)
+    {
+        if (ShiftRuns(RunsOfMinutes(cron, isNCrontab), move) is not { } expected)
+        {
+            return null;
+        }
+
+        var hours = Join(expected.Times.Select(time => time.Hour));
+        var minutes = Join(expected.Times.Select(time => time.Minute));
+        var dates = Join(expected.Dates.Select(date => date.Day));
+        var months = Join(expected.Dates.Select(date => date.Month));
+        var weekdays = Join(expected.Dates.Select(date => (int)date.DayOfWeek));
+
+        // Every cron has some months, dates and weekdays. If one runs on these days, then so does the one that lists what occurs.
+        string[] days = [$"{dates} {months} *", $"* {months} {weekdays}", .. isNCrontab ? [$"{dates} {months} {weekdays}"] : Array.Empty<string>()];
+        return days.Select(day => $"{(isNCrontab ? "0 " : "")}{minutes} {hours} {day}")
+            .FirstOrDefault(candidate => IsSame(RunsOfMinutes(candidate, isNCrontab), expected));
+
+        static string Join(IEnumerable<int> values) => string.Join(',', values.Distinct().Order());
+    }
+
+    /// <summary>
+    /// The same runs on the server, or null when they are not the same times on all of the days
+    /// </summary>
+    private static RealRuns? ShiftRuns(RealRuns runs, Period move)
+    {
+        var length = TimeSpan.FromTicks(move.ToDuration().BclCompatibleTicks);
+        var moved = runs.Times.Select(time => (Time: time.Add(length, out var days), Days: days)).ToList();
+        var everyDay = runs.Dates.Count == AskedPhrase.Last.DayNumber - AskedPhrase.First.DayNumber + 1;
+        return everyDay || moved.Select(time => time.Days).Distinct().Count() == 1
+            ? new RealRuns([.. everyDay ? runs.Dates : runs.Dates.Select(date => date.AddDays(moved[0].Days))], [.. moved.Select(time => time.Time).Order()])
+            : null;
+    }
+
+    /// <summary>
+    /// The first and last day of the sampled years can be on either side of them
+    /// </summary>
+    private static bool IsSame(RealRuns first, RealRuns second) =>
+        first.Times.SequenceEqual(second.Times) && Inside(first).SequenceEqual(Inside(second));
+
+    private static IEnumerable<DateOnly> Inside(RealRuns runs) => runs.Dates.Where(date => date > AskedPhrase.First.AddDays(1) && date < AskedPhrase.Last.AddDays(-1));
+
+    /// <summary>
+    /// The runs of 28 years without the seconds, which no move changes
+    /// </summary>
+    private static RealRuns RunsOfMinutes(string cron, bool isNCrontab) => cron.Split(' ') is { Length: 6 } fields
+        ? RealRuns.Of($"0 {string.Join(' ', fields[1..])}", isNCrontab ? CronDialect.NCrontab : CronDialect.Hangfire)
+        : RealRuns.Of(cron, CronDialect.Unix);
 
     private static IEnumerable<string> CheckWarnings(ParseResult<string>.Success relaxed)
     {

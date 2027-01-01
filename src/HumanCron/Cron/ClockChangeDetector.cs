@@ -27,18 +27,18 @@ internal static class ClockChangeDetector
 
     /// <param name="schedule">The schedule in the user's zone</param>
     /// <param name="user">The user's zone</param>
-    /// <param name="server">The server's zone</param>
+    /// <param name="server">The zone it runs in</param>
     /// <param name="now">When the phrase is converted</param>
     /// <param name="late">How much later than that every run is, as long as the difference stays the same</param>
-    public static ParseWarning? Detect(CronSchedule schedule, DateTimeZone user, DateTimeZone server, Instant now, TimeSpan late = default)
+    public static ParseWarning? Detect(CronSchedule schedule, DateTimeZone user, RunZone server, Instant now, TimeSpan late = default)
     {
-        var usedDifference = ZoneDifference.InSeconds(user, server, now);
+        var usedDifference = ZoneDifference.InSeconds(user, server.Zone, now);
         List<string> changes = [];
 
         // 28 years have only a few different changes
         Dictionary<TimeSpan, bool> movesRuns = [];
         var endOfYear = Instant.MaxValue;
-        foreach (var period in ZoneDifference.Periods(user, server, now, now + Calendar))
+        foreach (var period in ZoneDifference.Periods(user, server.Zone, now, now + Calendar))
         {
             // The first year in which something moves shows the pattern.
             if (period.Start >= endOfYear)
@@ -66,7 +66,7 @@ internal static class ClockChangeDetector
             ? null
             : new ParseWarning(
                 ParseWarningKind.ClockChange,
-                $"The time difference between {user.Id} and the server ({server.Id}) changes. {string.Join(' ', changes)}");
+                $"The time difference between {user.Id} and {server.Name} changes. {string.Join(' ', changes)}");
     }
 
     /// <summary>

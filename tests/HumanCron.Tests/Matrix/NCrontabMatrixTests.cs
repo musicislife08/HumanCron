@@ -101,10 +101,13 @@ public partial class NCrontabMatrixTests
     }
 
     [Test]
-    public void NthWeekdayThatCrossesMidnight_IsRefused()
+    public void NthWeekdayThatCrossesMidnight_MovesUnlessItCanLeaveTheMonth()
     {
+        Assert.That(NCrontabConverting.Accept("every month on 1st monday at 11pm", "America/Phoenix").Value, Is.EqualTo("0 0 6 2-8 * 2"));
+        Assert.That(NCrontabConverting.Accept("every month on 2nd monday at 8pm", "America/Phoenix").Value, Is.EqualTo("0 0 3 9-15 * 2"));
+        Assert.That(NCrontabConverting.Accept("every month on 2nd monday at 1am", "Asia/Kolkata").Value, Is.EqualTo("0 30 19 7-13 * 0"));
         Assert.That(
-            NCrontabConverting.Refuse("every month on 1st monday at 11pm", "America/Phoenix"),
+            NCrontabConverting.Refuse("every month on 4th monday at 11pm", "America/Phoenix"),
             Is.EqualTo(
                 "11pm in America/Phoenix is 6am the next day on the server (UTC), and NCrontab cannot move these days to the next day. " +
                 "Use only times before 5pm, which are on the same day in both places."));

@@ -206,9 +206,12 @@ public class RelaxedMatrixTests
     /// </summary>
     [TestCase("every day at 9am", "0 30 3 * * ?")]
     [TestCase("every monday at 1am", "0 30 19 ? * SUN")]
-    [TestCase("every month on the 1st at 1am", "0 30 0 1 * ?",
-        "This computer does not recognize the time zone 'UTC+05:30', so Quartz uses cron in UTC. This runs on the 1st of every month at 6am.",
-        "1am in UTC+05:30 is 7:30pm the day before in UTC, and Quartz cron cannot move these days to the day before. So 1am moves to 6am. This runs on the 1st of every month at 6am.")]
+    [TestCase("every month on the 1st at 1am", "0 30 19 L * ?")]
+    [TestCase("every month on day before last at 1am", "0 30 19 L-2 * ?")]
+    [TestCase("every year at 1am in year 2028", "0 30 19 31 12 ? 2027")]
+    [TestCase("every month on 1st monday at 1am", "0 30 0 ? * MON#1",
+        "This computer does not recognize the time zone 'UTC+05:30', so Quartz uses cron in UTC. This runs on the 1st Monday of every month at 6am.",
+        "1am in UTC+05:30 is 7:30pm the day before in UTC, and Quartz cron cannot move these days to the day before. So 1am moves to 6am. This runs on the 1st Monday of every month at 6am.")]
     public void ZoneThatThisComputerDoesNotKnow_RunsInUtc(string phrase, string cron, params string[] messages)
     {
         Assert.That(QuartzConverting.Refuse(phrase, user: "UTC+05:30"), Does.Contain("does not recognize"));
@@ -219,6 +222,16 @@ public class RelaxedMatrixTests
         Assert.That(trigger.CronExpressionString, Is.EqualTo(cron));
         Assert.That(trigger.TimeZone, Is.EqualTo(TimeZoneInfo.Utc));
         Assert.That(result.Warnings.Select(warning => warning.Message), Is.EqualTo(messages));
+    }
+
+    [Test]
+    public void ClockChangeInAZoneThatThisComputerDoesNotKnow_NamesUtc()
+    {
+        // Quartz runs the trigger in UTC, whatever the zone of the server is
+        var warning = ClockChangeDetector.Detect(
+            Compiling.Accept("every day at 9am"), DateTimeZoneProviders.Tzdb["America/New_York"], RunZone.Utc, QuartzConverting.Now);
+
+        Assert.That(warning!.Message, Does.StartWith("The time difference between America/New_York and UTC changes."));
     }
 
     [TestCase("every 45 minutes at 9am")]

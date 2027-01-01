@@ -82,6 +82,14 @@ internal sealed record CronSchedule(
     public IEnumerable<DateOnly> SampleDates() => FireDates(Year ?? FirstSampleYear, Year ?? LastSampleYear);
 
     /// <summary>
+    /// The dates that are so many days later. Without a year, they are in the same years as <see cref="SampleDates"/>, so that they can
+    /// be compared with those of another schedule.
+    /// </summary>
+    public IEnumerable<DateOnly> SampleDatesMovedBy(int days) => Year is not null
+        ? SampleDates().Select(date => date.AddDays(days))
+        : FireDates(FirstSampleYear - 1, LastSampleYear + 1).Select(date => date.AddDays(days)).Where(date => date.Year is >= FirstSampleYear and <= LastSampleYear);
+
+    /// <summary>
     /// Whether it runs on every date of every year, however that is written: every day, or days 1 to 31
     /// </summary>
     public bool RunsEveryDay =>

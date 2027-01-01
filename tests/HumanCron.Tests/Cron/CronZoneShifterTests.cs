@@ -36,6 +36,15 @@ public class CronZoneShifterTests
     // Dates that exist in every chosen month can move to any other date of the same month
     [TestCase("every year on january 30 at 11pm", Phoenix, "UTC", "0 6 31 1 *")]
     [TestCase("every year on december 31 at 1am", Kolkata, "UTC", "30 19 30 12 *")]
+    // The month moves with the day
+    [TestCase("every year", "Asia/Tokyo", "UTC", "0 15 31 12 *")]
+    [TestCase("every year", "Europe/Berlin", "UTC", "0 23 31 12 *")]
+    [TestCase("every year on december 31 at 6pm", Phoenix, "UTC", "0 1 1 1 *")]
+    [TestCase("every year on february 28 at 1am", Kolkata, "UTC", "30 19 27 2 *")]
+    [TestCase("every month on the 31st at 1am", Kolkata, "UTC", "30 19 30 1,3,5,7,8,10,12 *")]
+    [TestCase("every month on the 30th at 1am", Kolkata, "UTC", "30 19 29 1,3-12 *")]
+    [TestCase("every month on the 1st in may,july at 1am", Kolkata, "UTC", "30 19 30 4,6 *")]
+    [TestCase("every month on the 31st in january,march,may at 11pm", Phoenix, "UTC", "0 6 1 2,4,6 *")]
     // Every day of every month stays every day, even when only some runs change the day
     [TestCase("every day at hours 9,12", Phoenix, "UTC", "0 16,19 * * *")]
     [TestCase("every day at hours 9,20", Phoenix, "UTC", "0 3,16 * * *")]
@@ -71,8 +80,7 @@ public class CronZoneShifterTests
     [TestCase("every day in january at 11pm", Phoenix, "UTC")]
     [TestCase("every hour on monday", Phoenix, "UTC")]
     [TestCase("every month between the 2nd and 31st at 1am", Kolkata, "UTC")]
-    // The 31st would become the 30th, which April also has
-    [TestCase("every month on the 31st at 1am", Kolkata, "UTC")]
+    // February 28 would be right only in leap years
     [TestCase("every month on the 29th at 1am", Kolkata, "UTC")]
     public void RefusesDaysThatCannotMove(string phrase, string user, string server) =>
         Assert.That(UnixConverting.Refuse(phrase, user, server), Does.Contain("day").And.Contain("Use only times"));
@@ -114,7 +122,7 @@ public class CronZoneShifterTests
         UnixConverting.Accept("every hour between hours 9 and 16", Kolkata);
 
         // One minute is not enough when the day cannot move either, so nothing is suggested.
-        Assert.That(UnixConverting.Refuse("every month on the 31st at hours 2,3 at minutes 0,30", Kolkata), Does.EndWith("every hour."));
+        Assert.That(UnixConverting.Refuse("every month on the 29th at hours 2,3 at minutes 0,30", Kolkata), Does.EndWith("every hour."));
     }
 
     [Test]
@@ -147,7 +155,7 @@ public class CronZoneShifterTests
         var schedule = Compiling.Accept("every 4 days between the 26th and 4th in january at 11pm");
 
         var shifted = CronZoneShifter.Shift(
-            schedule, DateTimeZoneProviders.Tzdb[Phoenix], DateTimeZone.Utc, UnixConverting.Now, CronDialect.Unix);
+            schedule, DateTimeZoneProviders.Tzdb[Phoenix], RunZone.OfServer(DateTimeZone.Utc), UnixConverting.Now, CronDialect.Unix);
 
         Assert.That(
             ((ParseResult<CronSchedule>.Success)shifted).Value.Day,
@@ -160,7 +168,7 @@ public class CronZoneShifterTests
         var schedule = Compiling.Accept("every month on last day at 11pm in year 2027");
 
         var shifted = CronZoneShifter.Shift(
-            schedule, DateTimeZoneProviders.Tzdb[NewYork], DateTimeZoneProviders.Tzdb["America/Detroit"], UnixConverting.Now, CronDialect.Unix);
+            schedule, DateTimeZoneProviders.Tzdb[NewYork], RunZone.OfServer(DateTimeZoneProviders.Tzdb["America/Detroit"]), UnixConverting.Now, CronDialect.Unix);
 
         Assert.That(((ParseResult<CronSchedule>.Success)shifted).Value, Is.EqualTo(schedule));
     }
@@ -257,6 +265,26 @@ public class CronZoneShifterTests
     }
 
     /// <summary>
+    /// April 1 in Berlin is March 31 in UTC. In April, Berlin is two hours ahead, and only one when this is converted.
+    /// </summary>
+    [Test]
+    public void ClockChangeAfterAMoveToAnotherMonth_IsAboutTheUsersDate()
+    {
+        var result = UnixConverting.Accept("every year on april 1 at 12:30am", "Europe/Berlin");
+
+        Assert.That(result.Value, Is.EqualTo("30 23 31 3 *"));
+        Assert.That(result.Warnings, Is.EqualTo(new[]
+        {
+            new ParseWarning(
+                ParseWarningKind.ClockChange,
+                "The time difference between Europe/Berlin and the server (UTC) changes. From March 29, 2027 to November 1, 2027 this will run at 1:30am instead of 12:30am.")
+        }));
+        Assert.That(
+            new HangfireEngine().Next(result.Value, DateTimeZone.Utc, UnixConverting.Now, 1)[0].InUtc().WithZone(DateTimeZoneProviders.Tzdb["Europe/Berlin"]).LocalDateTime,
+            Is.EqualTo(new LocalDateTime(2027, 4, 1, 1, 30)));
+    }
+
+    /// <summary>
     /// The clock change moves the time that runs, which is not the one that the phrase asks for
     /// </summary>
     [Test]
@@ -274,7 +302,71 @@ public class CronZoneShifterTests
     }
 
     /// <summary>
-    /// Rules that no exact move knows keep their days
+    /// The difference of 44 minutes and 30 seconds stays on the day, but 45 minutes would not
+    /// </summary>
+    [Test]
+    public void RoundedDifferenceThatWouldCrossMidnight_IsRoundedTheOtherWay()
+    {
+        var result = UnixConverting.Accept(
+            "every month on the 28th at 11:15pm", "Africa/Monrovia", now: Instant.FromUtc(1960, 1, 5, 12, 0), mode: TranslationMode.Relaxed);
+
+        Assert.That(result.Value, Is.EqualTo("59 23 28 * *"));
+        Assert.That(result.Warnings[0].Message, Does.EndWith("but always 30 seconds earlier, for example at 11:14:30pm instead of 11:15pm."));
+    }
+
+    /// <summary>
+    /// Zones of which the clocks differ by a part of a minute, in both directions, and every time of day
+    /// </summary>
+    [Test]
+    public void NoDifference_Throws([Values("every month on the 28th", "every monday", "every month", "every year", "every day")] string days)
+    {
+        var schedule = Compiling.Accept(days);
+        foreach (var seconds in new[] { 1, 30, 2670, 19830, 64799 })
+        {
+            var (west, east) = (DateTimeZone.ForOffset(Offset.FromSeconds(-seconds)), DateTimeZone.ForOffset(Offset.FromSeconds(seconds)));
+
+            // Every time of day for one of the zones, and a second one for most
+            Parallel.For(0, 24 * 60, minute =>
+            {
+                var hours = new ValueList(minute % 3 == 0 ? [minute / 60] : [minute / 60, 12]);
+                var minutes = new ValueList(minute % 2 == 0 ? [minute % 60] : [minute % 60, 17]);
+                var atThatTime = schedule with { Hours = hours, Minutes = minutes };
+                foreach (var (from, to) in new[] { (west, DateTimeZone.Utc), (east, DateTimeZone.Utc), (west, east), (east, west) })
+                {
+                    CronZoneShifter.ShiftToNearest(atThatTime, from, RunZone.OfServer(to), UnixConverting.Now, CronDialect.Unix);
+                }
+            });
+        }
+    }
+
+    /// <summary>
+    /// A last day is the 1st on the server. A weekday inside dates moves only where both day fields match.
+    /// </summary>
+    [Test]
+    public void DayRulesOfRelaxedMode_MoveExactlyWhereCronCan()
+    {
+        Assert.Multiple(() =>
+        {
+            Check(new LastDay(0), CronDialect.Quartz, new DaysOfMonth(new ValueList([1])));
+            Check(new DaysAndLastDay([15]), CronDialect.Quartz, new DaysOfMonth(new ValueList([1, 16])));
+            Check(
+                new WeekdaysOnDates(new DaysOfMonth(new Step(1, 7, 1)), [DayOfWeek.Monday]), CronDialect.NCrontab,
+                new WeekdaysOnDates(new DaysOfMonth(new ValueList([2, 3, 4, 5, 6, 7, 8])), [DayOfWeek.Tuesday]));
+        });
+
+        static void Check(DayRule day, CronDialect dialect, DayRule expected)
+        {
+            var schedule = Compiling.Accept("every day at 11pm") with { Day = day };
+            var moved = CronZoneShifter.ShiftToNearest(
+                schedule, DateTimeZoneProviders.Tzdb[Phoenix], RunZone.OfServer(DateTimeZone.Utc), UnixConverting.Now, dialect);
+
+            Assert.That(moved.Problems, Is.Empty);
+            Assert.That(moved.OnServer.Day, Is.EqualTo(expected));
+        }
+    }
+
+    /// <summary>
+    /// Rules that cron cannot move keep their days
     /// </summary>
     [Test]
     public void DayRulesOfRelaxedMode_KeepTheirDay()
@@ -282,13 +374,13 @@ public class CronZoneShifterTests
         DayRule[] rules =
         [
             new WeekdaysInWeeks([1, 3], [DayOfWeek.Monday]), new WeekdaysOnDates(new DaysOfMonth(new Step(1, 7, 1)), [DayOfWeek.Monday]),
-            new DaysAndLastDay([15]), new LastDay(0), new NthWeekday(DayOfWeek.Friday, 2)
+            new LastWeekday(), new LastDayOfWeek(DayOfWeek.Friday), new NthWeekday(DayOfWeek.Friday, 2)
         ];
         foreach (var rule in rules)
         {
             var schedule = Compiling.Accept("every day at 11pm") with { Day = rule };
             var moved = CronZoneShifter.ShiftToNearest(
-                schedule, DateTimeZoneProviders.Tzdb[Phoenix], DateTimeZone.Utc, UnixConverting.Now, CronDialect.Quartz);
+                schedule, DateTimeZoneProviders.Tzdb[Phoenix], RunZone.OfServer(DateTimeZone.Utc), UnixConverting.Now, CronDialect.Quartz);
 
             Assert.That(moved.OnServer, Is.EqualTo(schedule with { Hours = new ValueList([23]) }));
             Assert.That(moved.ForUser, Is.EqualTo(schedule with { Hours = new ValueList([16]) }));

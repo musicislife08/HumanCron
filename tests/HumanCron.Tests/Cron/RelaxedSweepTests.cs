@@ -117,11 +117,11 @@ public class RelaxedSweepTests
                 count++;
                 var relaxed = ScheduleRelaxer.Relax(spec, dialect);
                 var cron = Relaxing.Render(relaxed.Schedule, dialect, phrase);
-                var context = $"'{phrase}' for {dialect.Name}: {cron}\n{string.Join('\n', relaxed.Warnings)}";
+                var context = $"'{phrase}' for {dialect.Name}: {cron}\n{string.Join('\n', relaxed.Warnings())}";
 
                 CheckWarnings(spec, relaxed, dialect, context);
                 Assert.That(Years(relaxed.Schedule), Is.EqualTo(CronSchedule.SampleYears), $"runs every year: {context}");
-                if (relaxed.Warnings is [var warning, ..])
+                if (relaxed.Warnings() is [var warning, ..])
                 {
                     var key = (warning.Message[warning.Message.IndexOf(" This runs ", StringComparison.Ordinal)..], spec.TimeOfDay is not null);
                     Assert.That(described.TryAdd(key, relaxed.Schedule) || described[key].HasSameFireTimes(relaxed.Schedule), Is.True, context);
@@ -148,9 +148,9 @@ public class RelaxedSweepTests
         var exact = CronScheduleCompiler.Compile(isNamedWeek ? spec with { Interval = 1, Unit = IntervalUnit.Weeks } : spec);
         var isExact = exact is ParseResult<CronSchedule>.Success(var asked) && asked.HasSameFireTimes(relaxed.Schedule);
 
-        Assert.That(relaxed.Warnings, isExact ? Is.Empty : Is.Not.Empty, context);
-        Assert.That(relaxed.Warnings, Is.Unique, context);
-        foreach (var warning in relaxed.Warnings)
+        Assert.That(relaxed.Warnings(), isExact ? Is.Empty : Is.Not.Empty, context);
+        Assert.That(relaxed.Warnings(), Is.Unique, context);
+        foreach (var warning in relaxed.Warnings())
         {
             Assert.That(warning.Kind, Is.EqualTo(ParseWarningKind.Adjusted), context);
             Assert.That(warning.Message, Does.Contain(dialect.Name).And.Contain(" This runs ").And.EndWith("."), context);
@@ -182,7 +182,7 @@ public class RelaxedSweepTests
     private static IEnumerable<string> CompareWithTheWords(string phrase, AskedPhrase asked, CronDialect dialect)
     {
         var relaxed = Relaxing.Relax(phrase, dialect);
-        var messages = string.Join(' ', relaxed.Warnings.Select(warning => warning.Message));
+        var messages = string.Join(' ', relaxed.Warnings().Select(warning => warning.Message));
         var cron = Relaxing.Render(relaxed.Schedule, dialect, phrase);
         var runs = RealRuns.Of(cron, dialect);
         var context = $"'{phrase}' for {dialect.Name}: {cron} | {messages}";

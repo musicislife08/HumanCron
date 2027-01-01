@@ -236,8 +236,10 @@ which Monday.
 - Errors: seconds, years, last day, nth weekday, nearest weekday, uneven intervals.
 - Weekdays are written as numbers. The manual does not allow ranges or lists of names.
 - When the user's zone differs from the server's, the day must move with the hour: Monday 11pm in
-  Phoenix is `0 6 * * 2` in UTC. Hour lists and ranges must move too. If the move crosses a month
-  boundary that cron cannot express, return an error.
+  Phoenix is `0 6 * * 2` in UTC. Hour lists and ranges must move too, and so must the month:
+  January 1 at midnight in Tokyo is `0 15 31 12 *` in UTC. Return an error only when no cron of the target
+  runs at exactly the moved times, such as the last day of every month (the 1st at midnight, from Chicago
+  to Phoenix).
 - A converted time uses today's difference between the zones. If that difference changes during the
   year, the result succeeds with a warning that says when and how the run time will move.
 

@@ -99,7 +99,7 @@ public class ScheduleRelaxerTests
     public void RunsTheClosestSchedule(string phrase, string target, string? cron)
     {
         var dialect = Dialect(target);
-        var warnings = Relaxing.Relax(phrase, dialect).Warnings;
+        var warnings = Relaxing.Relax(phrase, dialect).Warnings();
         if (cron is null)
         {
             Assert.That(Relaxing.Cron(phrase, dialect), Is.EqualTo(Relaxing.Render(Compiling.Accept(phrase), dialect, phrase)));
