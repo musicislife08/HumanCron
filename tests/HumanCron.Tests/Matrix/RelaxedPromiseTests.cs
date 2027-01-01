@@ -37,7 +37,7 @@ public partial class RelaxedPromiseTests
         .. new[]
         {
             PhraseRows.Documented, PhraseRows.QuartzAndHangfireOnly, PhraseRows.QuartzOnly, PhraseRows.Seconds, PhraseRows.ExactOrRefused,
-            PhraseRows.PhoenixUserOnUtcServer, PhraseRows.NotUnderstood, PhraseRows.NotSupportedByTarget, PhraseRows.CalendarIntervals
+            PhraseRows.PhoenixUserOnUtcServer, PhraseRows.NotUnderstood, PhraseRows.NotSupportedByTarget, PhraseRows.MissingDetail, PhraseRows.LastDayOfNamedMonths, PhraseRows.CalendarIntervals
         }.SelectMany(rows => rows).Select(row => row[0]).Distinct()
     ];
 
@@ -246,8 +246,8 @@ public partial class RelaxedPromiseTests
     }
 
     /// <summary>
-    /// The same warnings as in strict mode for the same runs. Otherwise one that something changed, unless strict mode refuses
-    /// something that the target can run exactly in other words: every 7 days on Monday.
+    /// The same warnings as in strict mode for the same runs. Otherwise one that something changed, because strict mode never refuses what the target can
+    /// run exactly.
     /// </summary>
     private static IEnumerable<string> CompareWithStrict(string target, string phrase, string user, string server, ParseResult<string>.Success relaxed)
     {
@@ -262,18 +262,21 @@ public partial class RelaxedPromiseTests
             yield break;
         }
 
-        if (isAdjusted == IsExactlyWhatThePhraseSays(target, phrase, user, server, relaxed.Value))
+        if (!isAdjusted)
         {
-            yield return isAdjusted ? "warns about an exact result" : "strict mode refuses this, and nothing says what changed";
+            yield return "strict mode refuses this, and nothing says what changed";
+        }
+
+        if (IsExactlyWhatThePhraseSays(target, phrase, user, server, relaxed.Value))
+        {
+            yield return "strict mode refuses this, although the target runs it exactly";
         }
     }
 
     private static bool IsExactlyWhatThePhraseSays(string target, string phrase, string user, string server, string cron)
     {
-        // Strict mode wants "every week on monday", which is the same
-        var words = Regex.Replace(phrase, "^every (168 hours|7 days)(?=.* on (mon|week))", "every week");
         var options = new ScheduleParserOptions { TimeZone = DateTimeZone.Utc, Mode = TranslationMode.Relaxed };
-        if (new NaturalLanguageParser().Parse(words, options) is not ParseResult<ScheduleSpec>.Success(var spec) ||
+        if (new NaturalLanguageParser().Parse(phrase, options) is not ParseResult<ScheduleSpec>.Success(var spec) ||
             CronScheduleCompiler.Compile(spec) is not ParseResult<CronSchedule>.Success(var exact) || exact.Year is not null)
         {
             return false;

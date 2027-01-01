@@ -53,6 +53,7 @@ internal static class CronScheduleCompiler
     private static PhraseSuggestion? Suggest(ScheduleSpec alternative, SuggestionTarget target)
     {
         string? note = null;
+        alternative = IntervalUnits.Simplify(alternative);
         if (FindProblem(alternative, target) is { } refusal)
         {
             if (refusal.Note is null || refusal.Alternatives is not [var corrected, ..] || FindProblem(corrected, target) is not null)

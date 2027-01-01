@@ -54,6 +54,8 @@ internal static class PhraseRows
         ["every friday-monday", "0 0 * * 0,1,5,6", "0 0 0 ? * SUN,MON,FRI,SAT"],
         ["every day between monday and friday", "0 0 * * 1-5", "0 0 0 ? * MON-FRI"],
         ["every hour on monday", "0 * * * 1", "0 0 * ? * MON"],
+        ["every 7 days on monday at 9am", "0 9 * * 1", "0 0 9 ? * MON"],
+        ["every 168 hours on weekends", "0 0 * * 0,6", "0 0 0 ? * SUN,SAT"],
 
         // Months
         ["every day in january at 9am", "0 9 * 1 *", "0 0 9 * 1 ?"],
@@ -68,6 +70,8 @@ internal static class PhraseRows
         ["every month on the 1st, 15th at 9am", "0 9 1,15 * *", "0 0 9 1,15 * ?"],
         ["every month on the 1st and 15th", "0 0 1,15 * *", "0 0 0 1,15 * ?"],
         ["every month on the 1st, 15th, and 30th", "0 0 1,15,30 * *", "0 0 0 1,15,30 * ?"],
+        ["every month on the 1st,and 15th", "0 0 1,15 * *", "0 0 0 1,15 * ?"],
+        ["every month on the 2nd,and 3rd ,and 22nd", "0 0 2,3,22 * *", "0 0 0 2,3,22 * ?"],
         ["every month on the 1-4,8-10", "0 0 1-4,8-10 * *", "0 0 0 1-4,8-10 * ?"],
         ["every month on the 1st-4th,8th-10th", "0 0 1-4,8-10 * *", "0 0 0 1-4,8-10 * ?"],
         ["every month between the 1st and 15th", "0 0 1-15 * *", "0 0 0 1-15 * ?"],
@@ -112,9 +116,20 @@ internal static class PhraseRows
         ["every month on weekday nearest the 15th at 9am", "0 0 9 15W * ?", "0 9 15W * *"],
         ["every month on 3rd friday at 9am", "0 0 9 ? * FRI#3", "0 9 * * 5#3"],
         ["every month on last friday at 9am", "0 0 9 ? * FRIL", "0 9 * * 5L"],
-        ["on last day in january at 9am", "0 0 9 L 1 ?", "0 9 L 1 *"],
         ["every 3 months on last day at 9am", "0 0 9 L */3 ?", "0 9 L */3 *"],
         ["every 2 months on 3rd friday at 9am", "0 0 9 ? */2 FRI#3", "0 9 * */2 5#3"],
+    ];
+
+    /// <summary>
+    /// Phrase, Unix cron, Quartz cron, Hangfire cron. The last day of months that are always equally long is a date, which every scheduler has.
+    /// </summary>
+    public static readonly string[][] LastDayOfNamedMonths =
+    [
+        ["on last day in january at 9am", "0 9 31 1 *", "0 0 9 L 1 ?", "0 9 L 1 *"],
+        ["every month on last day in june", "0 0 30 6 *", "0 0 0 L 6 ?", "0 0 L 6 *"],
+        ["every month on last day in april,june,september,november", "0 0 30 4,6,9,11 *", "0 0 0 L 4,6,9,11 ?", "0 0 L 4,6,9,11 *"],
+        ["every year on last day in december at 11pm", "0 23 31 12 *", "0 0 23 L 12 ?", "0 23 L 12 *"],
+        ["every month on day before last in june", "0 0 29 6 *", "0 0 0 L-1 6 ?", "0 0 L-1 6 *"],
     ];
 
     /// <summary>Phrase, Quartz cron. Only Quartz has a year, so every other target refuses.</summary>
@@ -176,16 +191,6 @@ internal static class PhraseRows
         ["on 15 every day", "15"],
         ["on 15 every week", "15"],
         ["on monday", "every"],
-        [
-            "every month on monday",
-            """Which Monday of the month? Try "every month on 1st monday" or "every month on last monday".""",
-        ],
-        [
-            "every month on monday in january",
-            """Which Monday of the month? Try "every month on 1st monday" or "every month on last monday".""",
-        ],
-        ["every month on weekdays", "every month on last weekday", "every month on weekday nearest the 1st"],
-        ["every month in january"],
     ];
 
     /// <summary>
@@ -195,6 +200,19 @@ internal static class PhraseRows
     [
         // Cron would also run at 5:30pm.
         ["every 30 minutes between 9am and 5pm", "between hours 9 and 16"],
+        ["every 2 days between the 20th and 10th", "how long the month is"],
+    ];
+
+    /// <summary>
+    /// Valid phrases that leave something open, which no target can decide: phrase, then each text the message must contain.
+    /// </summary>
+    public static readonly string[][] MissingDetail =
+    [
+        ["every month on monday", "Which Monday of the month?"],
+        ["every month on monday in january", "Which Monday of the month?"],
+        ["every month on weekdays", "Which weekday of the month?"],
+        ["every month in january", "every month on the 1st in january", "every day in january"],
+        ["every hour at 9am", "every day at 9am"],
     ];
 
     /// <summary>

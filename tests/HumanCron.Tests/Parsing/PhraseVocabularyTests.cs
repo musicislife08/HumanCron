@@ -17,6 +17,8 @@ public class PhraseVocabularyTests
             .Concat(PhraseRows.Seconds)
             .Concat(PhraseRows.PhoenixUserOnUtcServer)
             .Concat(PhraseRows.NotSupportedByTarget)
+            .Concat(PhraseRows.MissingDetail)
+            .Concat(PhraseRows.LastDayOfNamedMonths)
             .Concat(PhraseRows.CalendarIntervals)
             .Select(row => row[0])
             .Distinct();

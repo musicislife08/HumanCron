@@ -71,6 +71,8 @@ internal sealed record AskedClause(string Text)
         new("on the 1st and 31st") { IsDate = true, Date = date => date.Day is 1 or 31, Names = ["31st"] },
         Range("between the 1st and 7th", 1, 7),
         Range("between the 25th and 5th", 25, 5),
+        Range("between the 20th and 10th", 20, 10),
+        Range("between the 16th and 3rd", 16, 3),
         Range("between the 10th and 12th", 10, 12),
         Range("between the 30th and 31st", 30, 31),
         Range("between the 29th and 2nd", 29, 2),
@@ -111,7 +113,7 @@ internal sealed record AskedClause(string Text)
         new("in year 2027") { Year = 2027, Names = ["in the year 2027", "No time is left in 2027"] }
     }.ToDictionary(clause => clause.Text);
 
-    private static AskedClause Range(string text, int start, int end) => new(text)
+    public static AskedClause Range(string text, int start, int end) => new(text)
     {
         RangeStart = start,
         RangeLength = (end - start + 31) % 31 + 1,

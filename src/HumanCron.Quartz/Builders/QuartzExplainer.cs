@@ -182,10 +182,10 @@ internal sealed class QuartzExplainer(IClock clock)
             return RefuseCount(trigger, zone, recurrence);
         }
 
-        // From here on with the week start of phrases, which only matters when the rule splits a weekend or another row of days
+        // From here on with the week start of phrases, which makes no difference unless the rule splits a weekend or other days that belong to one week
         var written = recurrence;
-        recurrence = recurrence.WithWholeRows();
-        var splitsRow = !HasRuns(recurrence, runs, ClockOf(trigger)!);
+        recurrence = recurrence.WithWeeksOfPhrases();
+        var hasOtherWeeks = !HasRuns(recurrence, runs, ClockOf(trigger)!);
 
         // The times of a rule that names none are those of its start
         var timed = recurrence.NamesStart ? recurrence.Fitting : WithTimeOf(runs[0], recurrence.Fitting);
@@ -200,12 +200,12 @@ internal sealed class QuartzExplainer(IClock clock)
                 ? $"No HumanCron phrase says exactly when this runs in the time of {reader!.Id}. In the time of {zone.Id}, it runs "
                 : "No HumanCron phrase says exactly this schedule. It runs ") + $"{sentence}.{nextRun}");
 
-        if (!splitsRow && reader is not null && reader.Id != zone.Id)
+        if (!hasOtherWeeks && reader is not null && reader.Id != zone.Id)
         {
             var difference = Duration.FromSeconds(ZoneDifference.InSeconds(zone, reader, now));
             var movedRuns = runs.Select(run => (run.InUtc().ToInstant() + difference).InUtc().LocalDateTime).ToList();
             if (CronZoneShifter.Shift(timed, zone, RunZone.Of(reader), now, CronDialect.Phrase) is not ParseResult<CronSchedule>.Success(var moved) ||
-                !((recurrence with { Fitting = recurrence.NamesStart ? moved : recurrence.Fitting }).WithWholeRows() is var counted && HasRuns(counted, movedRuns, ClockOf(trigger)!)) ||
+                !((recurrence with { Fitting = recurrence.NamesStart ? moved : recurrence.Fitting }).WithWeeksOfPhrases() is var counted && HasRuns(counted, movedRuns, ClockOf(trigger)!)) ||
                 RecurrencePhrases.Find(counted) is null)
             {
                 return RefuseWith(RecurrencePhrases.Explain(recurrence, hasStart ? runs[0] : null));
@@ -214,7 +214,7 @@ internal sealed class QuartzExplainer(IClock clock)
             (forReader, timed, first) = (counted, moved, movedRuns[0]);
         }
 
-        if (splitsRow)
+        if (hasOtherWeeks)
         {
             return RefuseWith($"{RecurrencePhrases.Explain(written, hasStart ? runs[0] : null)}, and its weeks start on {written.WeekStart}");
         }

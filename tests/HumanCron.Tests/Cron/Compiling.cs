@@ -42,6 +42,6 @@ internal static partial class Compiling
     public static IReadOnlyList<string> Suggestions(string message) =>
         Suggestion().Matches(message).Select(match => match.Groups["phrase"].Value).ToList();
 
-    [GeneratedRegex("""(?<=(?:[Uu]se|run is|example|" or) ")(?<phrase>every [^"]+)(?="(?: or|\.))""")]
+    [GeneratedRegex("""(?<=(?:[Uu]se|run is|example|Try|" or) ")(?<phrase>every [^"]+)(?="(?: or|\.))""")]
     private static partial Regex Suggestion();
 }

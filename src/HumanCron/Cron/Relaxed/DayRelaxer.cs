@@ -55,6 +55,12 @@ internal static class DayRelaxer
     }
 
     /// <summary>
+    /// June always ends on the 30th, so a scheduler without a last day can run that as a date. Everything else stays as it is.
+    /// </summary>
+    public static CronSchedule WithKnownLastDay(CronSchedule schedule, CronDialect dialect) =>
+        schedule.Day is LastDay && schedule with { Day = Fit(schedule.Day, schedule, dialect) } is var dated && dated.HasSameFireTimes(schedule) ? dated : schedule;
+
+    /// <summary>
     /// A date that a month does not have becomes its last day. Ranges simply end with the month, so they only change
     /// when they never occur in some year.
     /// </summary>

@@ -35,6 +35,8 @@ public class HangfireSuggestionTests
 
     [TestCase("every month on monday", """Which Monday of the month? Try "every month on 1st monday" or "every month on last monday".""")]
     [TestCase("every month on weekdays", """Which weekday of the month? Try "every month on last weekday" or "every month on weekday nearest the 1st".""")]
+    [TestCase("every month on monday at 9am in june",
+        """Which Monday of the month? Try "every month on 1st monday in june at 9am" or "every month on last monday in june at 9am".""")]
     public void WhichWeekday_OffersTheSpecialDays(string phrase, string message) =>
-        Assert.That(HangfireConverting.Refuse(phrase, ParseErrorReason.NotUnderstood), Is.EqualTo(message));
+        Assert.That(HangfireConverting.Refuse(phrase), Is.EqualTo(message));
 }

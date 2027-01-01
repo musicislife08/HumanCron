@@ -64,7 +64,7 @@ internal static class QuartzRelaxer
             return Find(largest with { DayStart = null, DayEnd = null }, now);
         }
 
-        if (largest.Unit < IntervalUnit.Days && !CompileRules.IsEven(QuartzScheduleBuilder.Simplify(spec)) &&
+        if (largest.Unit < IntervalUnit.Days && !CompileRules.IsEven(IntervalUnits.Simplify(spec)) &&
             QuartzCalendarIntervalBuilder.FindProblem(spec with { Year = null }) is null)
         {
             return FindInterval(spec, now);
@@ -75,7 +75,7 @@ internal static class QuartzRelaxer
             return FindInUtc(spec, now);
         }
 
-        if (CompileRules.IsEven(QuartzScheduleBuilder.Simplify(spec)) || CompileRules.ChoosesMonthsTwice(largest) || largest.Unit < IntervalUnit.Days ||
+        if (CompileRules.IsEven(IntervalUnits.Simplify(spec)) || CompileRules.ChoosesMonthsTwice(largest) || largest.Unit < IntervalUnit.Days ||
             (largest.Unit <= IntervalUnit.Weeks && DayRuleReader.OfMonth(largest).Count > 0))
         {
             return FindWithoutCounting(spec, now);
@@ -131,7 +131,7 @@ internal static class QuartzRelaxer
     private static QuartzRelaxedPlan? FindInUtc(ScheduleSpec spec, ZonedDateTime now)
     {
         var largest = IntervalUnits.InLargestUnit(spec);
-        if (largest is { Unit: IntervalUnit.Days or IntervalUnit.Weeks } && !CompileRules.IsEven(QuartzScheduleBuilder.Simplify(spec)) &&
+        if (largest is { Unit: IntervalUnit.Days or IntervalUnit.Weeks } && !CompileRules.IsEven(IntervalUnits.Simplify(spec)) &&
             QuartzRecurrence.Create(largest) is { NamesStart: false } plain && spec.TimeZone.MinOffset == spec.TimeZone.MaxOffset)
         {
             return new QuartzRelaxedPlan(
@@ -241,7 +241,7 @@ internal static class QuartzRelaxer
         string?[] problems =
         [
             .. changed.Problems, readsBoth ? ClauseRelaxer.DescribeWeekdayInRange(asked, recurrence.Fitting, dialect) : null,
-            window.Problem, WrappedWindow.DescribeProblem(changed.Spec, recurrence.Fitting, dialect.Name), unusable, missing?.Problem
+            window.Problem, WrappedWindow.DescribeProblem(changed.Spec, recurrence.Fitting, dialect.Name, PhraseWriter.Interval(asked)), unusable, missing?.Problem
         ];
         return new QuartzRelaxedPlan(
             QuartzPlanner.PlanRecurrence(recurrence, firstRun, now, asked.TimeZone),

@@ -1,4 +1,5 @@
 using HumanCron.Cron.Days;
+using HumanCron.Cron.Relaxed;
 using HumanCron.Models.Internal;
 using HumanCron.Utilities;
 using System;
@@ -42,7 +43,7 @@ internal static class CompileRules
     /// </summary>
     public static string? FindUnsupportedPart(ScheduleSpec spec, SuggestionTarget target) =>
         target.Dialect is { } dialect && FindUnusablePart(spec) is null
-            ? CronRenderer.FindUnsupportedPart(CronScheduleBuilder.Build(spec), dialect)
+            ? CronRenderer.FindUnsupportedPart(DayRelaxer.WithKnownLastDay(CronScheduleBuilder.Build(spec), dialect), dialect)
             : null;
 
     /// <summary>
@@ -61,8 +62,7 @@ internal static class CompileRules
             return CompileRefusal.WithoutSuggestion($"There is no year {spec.Year:0000}, so this would never run.");
         }
 
-        if (IsIncomplete(spec.SecondStart, spec.SecondEnd, spec.SecondStep) ||
-            IsIncomplete(spec.MinuteStart, spec.MinuteEnd, spec.MinuteStep) ||
+        if (IsIncomplete(spec.MinuteStart, spec.MinuteEnd, spec.MinuteStep) ||
             IsIncomplete(spec.HourStart, spec.HourEnd, spec.HourStep) ||
             IsIncomplete(spec.DayStart, spec.DayEnd, spec.DayStep) ||
             spec.DayOfWeekStart.HasValue != spec.DayOfWeekEnd.HasValue ||
@@ -80,7 +80,6 @@ internal static class CompileRules
         var ofMonth = DayRuleReader.OfMonth(spec).Count;
         var givenTwice = ofMonth > 1 ? "day of the month"
             : DayRuleReader.OfWeek(spec).Count > 1 ? "day of the week"
-            : Count(spec.SecondList, spec.SecondStart) + (spec.Second.HasValue ? 1 : 0) > 1 ? "seconds"
             : Count(spec.MinuteList, spec.MinuteStart) > 1 ? "minutes"
             : Count(spec.HourList, spec.HourStart) > 1 ? "hours"
             : null;
@@ -106,8 +105,6 @@ internal static class CompileRules
     /// </summary>
     private static bool LosesInterval(ScheduleSpec spec) => spec.Interval > 1 && spec.Unit switch
     {
-        IntervalUnit.Seconds => spec.SecondList is { Count: > 0 } || spec.Second.HasValue ||
-                                (spec.SecondStart.HasValue && spec.SecondStep != spec.Interval),
         IntervalUnit.Minutes => spec.MinuteList is { Count: > 0 } ||
                                 (spec.MinuteStart.HasValue && (spec.MinuteStep != spec.Interval || spec.Interval > 59)),
         IntervalUnit.Hours => spec.HourList is { Count: > 0 } ||
@@ -169,15 +166,7 @@ internal static class CompileRules
         var interval = PhraseWriter.Interval(spec);
         if (PhraseWriter.Weekdays(spec) is { } weekdays)
         {
-            var single = DayRuleReader.OfWeek(spec) is [{ Days: [var weekday] }]
-                ? WithoutWeekdays(spec) with { DayOfWeek = weekday }
-                : null;
-
-            return new CompileRefusal(
-                $"\"{interval}\" and \"on {weekdays}\" do not say which {weekdays} to run on" +
-                (target.HasNthWeekday ? "." : $", and {target.Name} cannot pick one."),
-                "Use for example",
-                single is null ? [] : [single with { NthOccurrence = 1 }, single with { IsLastDayOfWeek = true }]);
+            return AskWhichWeekday(spec, weekdays, target);
         }
 
         if (spec.Unit == IntervalUnit.Months && PhraseWriter.Day(spec) is null && PhraseWriter.Months(spec) is { } months)
@@ -195,6 +184,41 @@ internal static class CompileRules
                 "Use for example",
                 [spec with { Month = new MonthSpecifier.Single(12) }, spec with { Month = new MonthSpecifier.Single(1) }])
             : null;
+    }
+
+    /// <summary>
+    /// "every month on monday" runs once a month, and every month has four or five Mondays
+    /// </summary>
+    private static CompileRefusal AskWhichWeekday(ScheduleSpec spec, string weekdays, SuggestionTarget target)
+    {
+        var yearly = IsYearly(spec);
+        var firstDay = IntervalRelaxer.FirstWeekday(spec);
+        var lastDay = IntervalRelaxer.LastWeekday(spec);
+        var isSingle = spec.DayPattern is not null || DayRuleReader.OfWeek(spec)[0].Days.Count == 1;
+        var name = spec.DayPattern switch { DayPattern.Weekdays => "weekday", DayPattern.Weekends => "weekend day", _ => $"{firstDay}" };
+        var problem = yearly ? $"\"on {weekdays}\" does not say which day of the year."
+            : isSingle ? $"Which {name} of the month?"
+            : $"\"on {weekdays}\" does not say which day of the month.";
+
+        // The first one of a year is in January, and the last one in December
+        var open = WithoutWeekdays(spec);
+        var needsMonth = yearly && spec.Month is MonthSpecifier.None;
+        var first = needsMonth ? open with { Month = new MonthSpecifier.Single(1) } : open;
+        var last = needsMonth ? open with { Month = new MonthSpecifier.Single(12) } : open;
+
+        var asksForWeekday = spec.DayPattern == DayPattern.Weekdays && !yearly;
+        if (!target.HasNthWeekday || (asksForWeekday && !target.HasSpecialDays))
+        {
+            // A date is not what the user asked for, so the message says that
+            return new CompileRefusal($"{problem} {target.Name} cannot pick one.", "It can run on a date instead, for example", [first with { DayOfMonth = 1 }]);
+        }
+
+        return new CompileRefusal(
+            problem,
+            isSingle ? "Try" : "For a single one, use for example",
+            asksForWeekday
+                ? [open with { IsLastDay = true, IsNearestWeekday = true }, open with { DayOfMonth = 1, IsNearestWeekday = true }]
+                : [first with { DayOfWeek = firstDay, NthOccurrence = 1 }, last with { DayOfWeek = lastDay, IsLastDayOfWeek = true }]);
     }
 
     /// <summary>
@@ -221,19 +245,46 @@ internal static class CompileRules
             return null;
         }
 
-        var hasSeconds = spec.Second.HasValue || Count(spec.SecondList, spec.SecondStart) > 0;
-        var hasMinutes = Count(spec.MinuteList, spec.MinuteStart) > 0;
-        if (Count(spec.HourList, spec.HourStart) > 0 || (hasMinutes && time.Minute != 0) || (hasSeconds && time.Second != 0))
+        if (Count(spec.HourList, spec.HourStart) > 0 || (Count(spec.MinuteList, spec.MinuteStart) > 0 && time.Minute != 0))
         {
-            return CompileRefusal.WithoutSuggestion($"\"{text}\" cannot be combined with other hours, minutes or seconds.");
+            return CompileRefusal.WithoutSuggestion($"\"{text}\" cannot be combined with other hours or minutes.");
         }
 
-        return LeavesHourOpen(spec)
-            ? new CompileRefusal(
-                $"\"{PhraseWriter.Interval(spec)}\" and \"{text}\" do not say whether to run only in that hour.",
-                "To run only then, use", [spec with { TimeOfDay = null, HourList = [time.Hour] }])
-            : null;
+        var interval = PhraseWriter.Interval(spec);
+        var inThatHour = spec with { TimeOfDay = null, HourList = [time.Hour] };
+        if (LeavesHourOpen(spec))
+        {
+            return new CompileRefusal($"\"{interval}\" and \"{text}\" do not say whether to run only in that hour.", "To run only then, use", [inThatHour]);
+        }
+
+        if (!HasTimeWithoutEffect(spec))
+        {
+            return null;
+        }
+
+        var onceADay = spec with { Interval = 1, Unit = IntervalUnit.Days };
+        return new CompileRefusal(
+            $"{DescribeTimeWithoutEffect(spec)}, so \"{text}\" would change nothing.",
+            "To run only then, use",
+            IntervalUnits.InLargestUnit(spec).Unit < IntervalUnit.Hours && time is { Minute: 0, Second: 0 }
+                ? [onceADay, IntervalUnits.InLargestUnit(inThatHour)]
+                : [onceADay]);
     }
+
+    /// <summary>
+    /// "every hour at 9am" and "every minute at 9:10am" run at that time anyway. A longer interval starts counting there, and "every hour at 9:30am" says the
+    /// minute.
+    /// </summary>
+    public static bool HasTimeWithoutEffect(ScheduleSpec spec) =>
+        spec.TimeOfDay is { } time && Count(spec.MinuteList, spec.MinuteStart) + Count(spec.HourList, spec.HourStart) == 0 &&
+        IntervalUnits.InLargestUnit(spec) is { Interval: 1, Unit: var unit } &&
+        (unit is IntervalUnit.Seconds or IntervalUnit.Minutes || (unit == IntervalUnit.Hours && time is { Minute: 0, Second: 0 }));
+
+    /// <summary>
+    /// Why the time of <see cref="HasTimeWithoutEffect"/> says nothing, without an end for the sentence
+    /// </summary>
+    public static string DescribeTimeWithoutEffect(ScheduleSpec spec) =>
+        $"\"{PhraseWriter.Interval(spec)}\" already includes {PhraseText.Time(spec.TimeOfDay!.Value)}";
 
     /// <summary>
     /// "every hour at 9am at minutes 0,30" does not say whether to run only in that hour
@@ -261,7 +312,7 @@ internal static class CompileRules
     /// </summary>
     public static bool IsEven(ScheduleSpec spec) => spec.Unit switch
     {
-        IntervalUnit.Seconds => spec.SecondStart.HasValue || 60 % spec.Interval == 0,
+        IntervalUnit.Seconds => 60 % spec.Interval == 0,
         IntervalUnit.Minutes => spec.MinuteStart.HasValue || 60 % spec.Interval == 0,
         IntervalUnit.Hours => spec.HourStart.HasValue || 24 % spec.Interval == 0,
         IntervalUnit.Days => spec.DayStart.HasValue || spec.Interval == 1,

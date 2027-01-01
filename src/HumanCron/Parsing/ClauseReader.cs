@@ -183,7 +183,7 @@ internal static class ClauseReader
     /// </summary>
     public static ParseResult<ScheduleSpec> DayList(Match match, ScheduleSpec spec)
     {
-        var list = match.Groups["list"].Value.Replace(" and ", ",");
+        var list = match.Groups["list"].Value.Replace("and ", ",", StringComparison.Ordinal);
         var result = ReadList(list, 1, 31, "Days of the month");
         return result is ParseResult<IReadOnlyList<int>>.Success(var days)
             ? Accept(spec with { DayList = Sort(days), DayOfMonth = days[0] })

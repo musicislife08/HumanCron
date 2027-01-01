@@ -1,6 +1,5 @@
 using HumanCron.Abstractions;
 using HumanCron.Cron;
-using HumanCron.Cron.Days;
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
@@ -18,7 +17,7 @@ namespace HumanCron.Quartz;
 /// uneven days, weeks, months and years, then a calendar interval for uneven seconds, minutes and hours. In relaxed mode,
 /// <see cref="QuartzRelaxer"/> chooses the closest one.
 /// </summary>
-internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
+internal sealed class QuartzScheduleBuilder
 {
     private readonly IClock _clock;
 
@@ -33,7 +32,9 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// The schedule that runs exactly when the specification says, with its start time, or an error when Quartz cannot run exactly this
+    /// </summary>
     public ParseResult<QuartzSchedulePlan> Build(ScheduleSpec spec) => CreateTranslator(new NaturalLanguageParser()).Translate(spec);
 
     /// <summary>
@@ -72,7 +73,7 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
         }
 
         var largest = IntervalUnits.InLargestUnit(spec);
-        var simplified = Simplify(spec);
+        var simplified = IntervalUnits.Simplify(spec);
         if (CompileRules.IsEven(simplified))
         {
             return BuildCron(simplified, now, target);
@@ -102,14 +103,6 @@ internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
             ? Refuse(CronScheduleCompiler.Explain(problem, spec, target))
             : QuartzPlanner.PlanInterval(spec, now, spec.TimeZone);
     }
-
-    /// <summary>
-    /// "every 120 minutes" is every 2 hours, and "every 7 days on monday" is every Monday
-    /// </summary>
-    internal static ScheduleSpec Simplify(ScheduleSpec spec) =>
-        IntervalUnits.InLargestUnit(spec) is { Unit: IntervalUnit.Weeks, Interval: 1 } weekly && DayRuleReader.OfWeek(spec).Count > 0
-            ? weekly
-            : IntervalUnits.Simplify(spec);
 
     private static ParseResult<QuartzSchedulePlan> BuildCron(ScheduleSpec spec, ZonedDateTime now, SuggestionTarget target)
     {

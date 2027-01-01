@@ -17,11 +17,9 @@ internal static class CronScheduleBuilder
         Seconds(spec), Minutes(spec), Hours(spec), Months(spec), Day(spec), spec.Year);
 
     private static CronField Seconds(ScheduleSpec spec) =>
-        Chosen(spec.SecondList, spec.SecondStart, spec.SecondEnd, spec.SecondStep, 60)
-        ?? (spec.Second is { } second ? Single(second) : null)
-        ?? (spec.Unit == IntervalUnit.Seconds
+        spec.Unit == IntervalUnit.Seconds
             ? Repeating(spec.Interval, 60, spec.TimeOfDay?.Second ?? 0)
-            : Single(spec.TimeOfDay?.Second ?? 0));
+            : Single(spec.TimeOfDay?.Second ?? 0);
 
     private static CronField Minutes(ScheduleSpec spec) =>
         Chosen(spec.MinuteList, spec.MinuteStart, spec.MinuteEnd, spec.MinuteStep, 60)

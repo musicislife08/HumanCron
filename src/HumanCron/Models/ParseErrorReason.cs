@@ -12,7 +12,8 @@ public enum ParseErrorReason
     NotUnderstood,
 
     /// <summary>
-    /// The input is valid, but this target or HumanCron's wording cannot express it
+    /// The input is valid, but this target or HumanCron's wording cannot express it. Also when a phrase leaves something open that no target
+    /// decides, such as which Monday "every month on monday" means.
     /// </summary>
     NotSupportedByTarget,
 

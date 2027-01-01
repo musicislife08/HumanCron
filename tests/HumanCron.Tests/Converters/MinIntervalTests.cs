@@ -68,6 +68,14 @@ public class MinIntervalTests
         ["every 23 hours between hours 0 and 23", "01:00:00"],
         ["every 3 hours between hours 22 and 6", "03:00:00"],
         ["every 20 hours between hours 0 and 12", "1.00:00:00"],
+        ["every 7 days on monday", "7.00:00:00"],
+        ["every 168 hours on monday,tuesday", "1.00:00:00"],
+        ["every month on last day in june", "365.00:00:00"],
+        ["every month on last day in january,july at hours 9,10", "01:00:00"],
+        ["every month on day before last in june", "365.00:00:00"],
+        ["every month on the 1st,and 15th", "14.00:00:00"],
+        ["every hour at 9:30am", "01:00:00"],
+        ["every 20 days between the 20th and 5th", "28.00:00:00"],
     ];
 
     private static readonly string[][] WithSeconds =
@@ -129,6 +137,10 @@ public class MinIntervalTests
     /// server's zone, the targets, and the smallest gap.
     /// </summary>
     [TestCase("every 45 minutes", "UTC", "UTC", "Unix,NCrontab,Hangfire", "00:15:00")]
+    [TestCase("every hour at 9am", "UTC", "UTC", "Unix,NCrontab,Hangfire,Quartz", "01:00:00")]
+    [TestCase("every minute at 9am", "UTC", "UTC", "Unix,NCrontab,Hangfire,Quartz", "00:01:00")]
+    // The same dates in every month, so the 1st follows the 30th
+    [TestCase("every 2 days between the 20th and 10th", "UTC", "UTC", "Unix,NCrontab,Hangfire,Quartz", "1.00:00:00")]
     [TestCase("every 45 minutes", "UTC", "UTC", "Quartz", "00:45:00")]
     [TestCase("every 45 minutes on monday", "UTC", "UTC", "Unix,NCrontab,Hangfire,Quartz", "00:15:00")]
     [TestCase("every 45 minutes in year 2027", "UTC", "UTC", "Quartz", "00:45:00")]

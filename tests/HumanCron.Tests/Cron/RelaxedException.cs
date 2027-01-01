@@ -78,6 +78,8 @@ internal sealed record RelaxedException(string Reason, Func<AskedPhrase, CronDia
                            // every Monday of the range is what it says
                            !(Math.Abs(phrase.Days - 7) < 0.001 && phrase.Weekdays is not null))
             { DatesPerYear = (phrase, dialect) => phrase.DatesPerYearByInterval(dialect) },
+        new("a step uses the same dates in every month, so a range from the 31st on does not start in a shorter one",
+            (phrase, _) => phrase.StepsFromAMissingDate) { DatesPerYear = (phrase, _) => phrase.DatesPerYearOnSameDates },
         new("36 hours become 2 days, and the odd dates of a short range can miss Monday for some months",
             (phrase, _) => phrase.HasRange && phrase.Unit == "hour" && phrase.Days is > 1 and < 7 && phrase.Weekdays is not null) { LeavesGap = true }
     ];

@@ -7,8 +7,8 @@ using Quartz;
 namespace HumanCron.Tests.Quartz;
 
 /// <summary>
-/// A weekend is Saturday and the Sunday after it. When only every second week counts, both must be in the same counted week, although weeks
-/// start on Sunday otherwise. The same is true for every row of weekdays from Saturday to Sunday.
+/// A weekend is Saturday and the Sunday after it. When only every second week counts, both must be in the same counted week, although weeks start on Sunday
+/// otherwise. So a week with both starts on Monday. Only when the weekend goes on into Monday, it starts on the first day of that row.
 /// </summary>
 [TestFixture]
 public class QuartzWeekendTests
@@ -19,22 +19,26 @@ public class QuartzWeekendTests
     private static string Rule(string phrase, TranslationMode mode = TranslationMode.Strict) =>
         ((IRecurrenceTrigger)QuartzConverting.AcceptTrigger(phrase, NewYork, mode: mode)).RecurrenceRule!;
 
-    [TestCase("every 2 weeks on weekends at 9am", "WKST=SA;BYDAY=SU,SA")]
-    [TestCase("every 2 weeks on saturday,sunday at 9am", "WKST=SA;BYDAY=SU,SA")]
-    [TestCase("every 2 weeks on sunday,saturday at 9am", "WKST=SA;BYDAY=SU,SA")]
-    [TestCase("every 2 weeks on saturday-sunday at 9am", "WKST=SA;BYDAY=SU,SA")]
-    [TestCase("every 14 days on weekends at 9am", "WKST=SA;BYDAY=SU,SA")]
+    [TestCase("every 2 weeks on weekends at 9am", "WKST=MO;BYDAY=SU,SA")]
+    [TestCase("every 2 weeks on saturday,sunday at 9am", "WKST=MO;BYDAY=SU,SA")]
+    [TestCase("every 2 weeks on sunday,saturday at 9am", "WKST=MO;BYDAY=SU,SA")]
+    [TestCase("every 2 weeks on saturday-sunday at 9am", "WKST=MO;BYDAY=SU,SA")]
+    [TestCase("every 14 days on weekends at 9am", "WKST=MO;BYDAY=SU,SA")]
     [TestCase("every 2 weeks on friday-monday at 9am", "WKST=FR;BYDAY=SU,MO,FR,SA")]
-    [TestCase("every 2 weeks on friday,saturday,sunday at 9am", "WKST=FR;BYDAY=SU,FR,SA")]
+    [TestCase("every 2 weeks on friday,saturday,sunday at 9am", "WKST=MO;BYDAY=SU,FR,SA")]
+    [TestCase("every 2 weeks on thursday-sunday at 9am", "WKST=MO;BYDAY=SU,TH,FR,SA")]
+    [TestCase("every 2 weeks on saturday,sunday,monday at 9am", "WKST=SA;BYDAY=SU,MO,SA")]
+    // Another weekday belongs to the weekend at the end of its week
+    [TestCase("every 2 weeks on saturday,sunday,wednesday at 9am", "WKST=MO;BYDAY=SU,WE,SA")]
+    // Every day, so that no row has a first one
+    [TestCase("every 2 weeks on sunday-saturday at 9am", "WKST=MO;BYDAY=SU,MO,TU,WE,TH,FR,SA")]
     [TestCase("every 2 weeks on thursday-tuesday at 9am", "WKST=TH;BYDAY=SU,MO,TU,TH,FR,SA")]
-    // No row across Saturday and Sunday
+    // Not both Saturday and Sunday
     [TestCase("every 2 weeks on weekdays at 9am", "WKST=SU;BYDAY=MO,TU,WE,TH,FR")]
     [TestCase("every 2 weeks on sunday,monday at 9am", "WKST=SU;BYDAY=SU,MO")]
     [TestCase("every 2 weeks on friday,saturday at 9am", "WKST=SU;BYDAY=FR,SA")]
     [TestCase("every 2 weeks on saturday at 9am", "WKST=SU;BYDAY=SA")]
-    [TestCase("every 2 weeks on saturday,sunday,wednesday at 9am", "WKST=SU;BYDAY=SU,WE,SA")]
-    [TestCase("every 2 weeks on sunday-saturday at 9am", "WKST=SU;BYDAY=SU,MO,TU,WE,TH,FR,SA")]
-    public void WeekStartsWithTheRow(string phrase, string parts)
+    public void WeekKeepsTheWeekendTogether(string phrase, string parts)
     {
         var expected = $"FREQ=WEEKLY;INTERVAL=2;{parts};BYHOUR=9;BYMINUTE=0;BYSECOND=0";
 
@@ -76,6 +80,46 @@ public class QuartzWeekendTests
     }
 
     [Test]
+    public void OtherWeekday_ComesBeforeItsWeekend()
+    {
+        var runs = QuartzConverting.LocalRuns(QuartzConverting.AcceptTrigger("every 2 weeks on wednesday,saturday,sunday at 9am", NewYork), NewYork, 6);
+
+        Assert.That(runs.Select(run => (run.Month, run.Day)), Is.EqualTo(new[] { (1, 6), (1, 9), (1, 10), (1, 20), (1, 23), (1, 24) }));
+    }
+
+    /// <summary>
+    /// Whatever the day of the trigger's creation is, the runs are those of calendar weeks from Monday, or from the first day of the row
+    /// </summary>
+    [TestCase("wednesday,saturday,sunday", 1)]
+    [TestCase("tuesday,friday,saturday,sunday", 1)]
+    [TestCase("weekends", 1)]
+    [TestCase("thursday-sunday", 1)]
+    [TestCase("friday-monday", 5)]
+    [TestCase("saturday,sunday,monday", 6)]
+    [TestCase("wednesday,saturday,sunday,monday", 6)]
+    public void CreatedOnAnyWeekday_CountsTheSameWeeks(string days, int weekStart)
+    {
+        var chosen = days switch
+        {
+            "weekends" => [6, 0],
+            "thursday-sunday" => [4, 5, 6, 0],
+            "friday-monday" => [5, 6, 0, 1],
+            _ => days.Split(',').Select(day => (int)Enum.Parse<DayOfWeek>(day, ignoreCase: true)).ToArray()
+        };
+        foreach (var local in Enumerable.Range(0, 14).Select(day => new LocalDate(2027, 1, 3).PlusDays(day).At(new LocalTime(12, 0))))
+        {
+            var now = local.InZoneStrictly(DateTimeZoneProviders.Tzdb[NewYork]).ToInstant();
+            var runs = QuartzConverting.LocalRuns(QuartzConverting.AcceptTrigger($"every 2 weeks on {days} at 9am", NewYork, now), NewYork, 40);
+
+            var fitting = Enumerable.Range(1, 600).Select(local.Date.PlusDays).Where(date => chosen.Contains((int)date.DayOfWeek % 7)).ToList();
+            var expected = fitting.Where(date => Period.DaysBetween(Week(fitting[0]), Week(date)) % 14 == 0).Select(date => date + new LocalTime(9, 0)).Take(40);
+            Assert.That(runs, Is.EqualTo(expected), $"{days} from {local}");
+        }
+
+        LocalDate Week(LocalDate date) => date.PlusDays(-(((int)date.DayOfWeek - weekStart + 7) % 7));
+    }
+
+    [Test]
     public void MiddleOfTheWeekend_StartsWithSunday()
     {
         var now = new LocalDateTime(2027, 1, 9, 12, 0).InZoneStrictly(DateTimeZoneProviders.Tzdb[NewYork]).ToInstant(); // Saturday
@@ -112,6 +156,7 @@ public class QuartzWeekendTests
     [TestCase("every 3 weeks on thursday-sunday at 9am")]
     [TestCase("every 2 weeks on sunday,monday at 9am")]
     [TestCase("every 2 weeks on sunday,wednesday,saturday at 9am")]
+    [TestCase("every 2 weeks on saturday-monday at 9am")]
     public void Phrase_ComesBack(string phrase)
     {
         foreach (var start in Enumerable.Range(0, 7).Select(day => QuartzConverting.Now + NodaTime.Duration.FromDays(day)))
@@ -131,6 +176,7 @@ public class QuartzWeekendTests
     [TestCase("FREQ=WEEKLY;INTERVAL=2;WKST=SA;BYDAY=SA,SU", "every 2 weeks on weekends at 9am")]
     [TestCase("FREQ=WEEKLY;INTERVAL=2;WKST=WE;BYDAY=FR,SA,SU,MO", "every 2 weeks on friday-monday at 9am")]
     [TestCase("FREQ=WEEKLY;INTERVAL=2;WKST=MO;BYDAY=FR", "every 2 weeks on friday at 9am")]
+    [TestCase("FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,SA,SU", "every 2 weeks on sunday,wednesday,saturday at 9am")]
     public void RuleThatKeepsTheRow_HasAPhrase(string rule, string text) =>
         Assert.That((Describe(rule, "2027-01-08T09:00:00Z") as ParseResult<string>.Success)?.Value, Is.EqualTo(text));
 

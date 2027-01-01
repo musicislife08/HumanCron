@@ -25,7 +25,7 @@ public class RelaxedSweepTests
         .. new[]
         {
             PhraseRows.Documented, PhraseRows.QuartzAndHangfireOnly, PhraseRows.QuartzOnly, PhraseRows.Seconds, PhraseRows.ExactOrRefused,
-            PhraseRows.PhoenixUserOnUtcServer, PhraseRows.NotUnderstood, PhraseRows.NotSupportedByTarget, PhraseRows.CalendarIntervals
+            PhraseRows.PhoenixUserOnUtcServer, PhraseRows.NotUnderstood, PhraseRows.NotSupportedByTarget, PhraseRows.MissingDetail, PhraseRows.LastDayOfNamedMonths, PhraseRows.CalendarIntervals
         }.SelectMany(rows => rows).Select(row => row[0])
     ];
 
@@ -56,7 +56,8 @@ public class RelaxedSweepTests
         from range in new[]
         {
             "between the 1st and 7th", "between the 25th and 5th", "between the 10th and 12th", "between the 30th and 31st",
-            "between the 29th and 2nd", "between the 30th and 3rd", "between the 31st and 2nd", "between the 31st and 5th"
+            "between the 29th and 2nd", "between the 30th and 3rd", "between the 31st and 2nd", "between the 31st and 5th",
+            "between the 20th and 10th", "between the 16th and 3rd"
         }
         from months in new[] { "", "in january", "in february", "in april", "in january,february", "in january,april", "between june and august" }
         select new[] { weekday, range, months }
@@ -142,10 +143,7 @@ public class RelaxedSweepTests
     /// </summary>
     private static void CheckWarnings(ScheduleSpec spec, RelaxedSchedule relaxed, CronDialect dialect, string context)
     {
-        // Strict mode asks for "every week on monday" instead of 7 days or 168 hours on Monday, which is the same
-        var isNamedWeek = spec is { Unit: IntervalUnit.Days, Interval: 7 } or { Unit: IntervalUnit.Hours, Interval: 168 } &&
-                          DayRuleReader.OfWeek(spec).Count > 0 && DayRuleReader.OfMonth(spec).Count == 0;
-        var exact = CronScheduleCompiler.Compile(isNamedWeek ? spec with { Interval = 1, Unit = IntervalUnit.Weeks } : spec);
+        var exact = CronScheduleCompiler.Compile(spec);
         var isExact = exact is ParseResult<CronSchedule>.Success(var asked) && asked.HasSameFireTimes(relaxed.Schedule);
 
         Assert.That(relaxed.Warnings(), isExact ? Is.Empty : Is.Not.Empty, context);
@@ -247,12 +245,12 @@ public class RelaxedSweepTests
     }
 
     /// <summary>
-    /// What holds for a range of days whatever the interval is: every named month that has the range runs, nothing runs
+    /// What holds for a range of days whatever the interval is: every named month that the phrase reaches runs, nothing runs
     /// outside of it, and no date is listed that never comes
     /// </summary>
     private static IEnumerable<string> CheckRange(AskedPhrase asked, RealRuns runs, string cron)
     {
-        var skipped = asked.NamedMonthsInRange.Except(runs.Dates.Select(date => date.Month)).ToList();
+        var skipped = asked.NamedMonthsWithRuns.Except(runs.Dates.Select(date => date.Month)).ToList();
         if (skipped.Count > 0)
         {
             yield return $"never runs in month {string.Join(" and ", skipped)}";

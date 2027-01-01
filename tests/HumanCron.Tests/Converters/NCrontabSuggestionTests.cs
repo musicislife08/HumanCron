@@ -38,6 +38,7 @@ public class NCrontabSuggestionTests
 
     [TestCase("every month on monday", """Which Monday of the month? Try "every month on 1st monday".""")]
     [TestCase("every month on weekdays", """Which weekday of the month? NCrontab cannot pick one. It can run on a date instead, for example "every month on the 1st".""")]
+    [TestCase("every month on weekdays at 9am in june", """Which weekday of the month? NCrontab cannot pick one. It can run on a date instead, for example "every month on the 1st in june at 9am".""")]
     public void WhichWeekday_OffersOnlyWhatWorks(string phrase, string message) =>
-        Assert.That(NCrontabConverting.Refuse(phrase, reason: ParseErrorReason.NotUnderstood), Is.EqualTo(message));
+        Assert.That(NCrontabConverting.Refuse(phrase), Is.EqualTo(message));
 }

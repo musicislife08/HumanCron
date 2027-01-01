@@ -63,7 +63,7 @@ internal static class RecurrencePhrases
         ScheduleDescription.DescribeEvery(InOrder(fitting, recurrence), recurrence.Interval, recurrence.Unit, namesDay, namesMidnight: true);
 
     /// <summary>
-    /// "Saturday and Sunday" when a counted week starts on Saturday
+    /// "Saturday and Sunday" when a counted week starts on Monday
     /// </summary>
     public static CronSchedule InOrder(CronSchedule fitting, QuartzRecurrence recurrence) => fitting.Day is DaysOfWeek weekdays
         ? fitting with { Day = weekdays.InOrderFrom(recurrence.WeekStart) }
@@ -82,7 +82,7 @@ internal static class RecurrencePhrases
 
     private static bool Says(string phrase, QuartzRecurrence recurrence)
     {
-        if (CronDescriber.Read(phrase) is not { } spec || CompileRules.IsEven(QuartzScheduleBuilder.Simplify(spec)) ||
+        if (CronDescriber.Read(phrase) is not { } spec || CompileRules.IsEven(IntervalUnits.Simplify(spec)) ||
             CompileRules.FindContradiction(spec, SuggestionTarget.Any) is not null)
         {
             return false;

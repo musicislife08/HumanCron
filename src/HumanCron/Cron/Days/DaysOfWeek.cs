@@ -16,13 +16,29 @@ internal sealed record DaysOfWeek(IReadOnlyList<DayOfWeek> Days) : DayRule
             .ToList();
 
     /// <summary>
-    /// The day on which a week has to start so that Saturday and Sunday stay together, with the weekdays next to them: Saturday for a
-    /// weekend, Friday for Friday to Monday. Sunday, as in cron, when the days have no such row.
+    /// The day on which a counted week starts. That is Sunday, as in cron. With both Saturday and Sunday it is Monday, so that they are one weekend at the
+    /// end of their week. A weekend that goes on into Monday starts its week itself: Friday for Friday to Monday.
     /// </summary>
-    public DayOfWeek StartOfWeekendRow()
+    public DayOfWeek StartOfCountedWeek()
     {
-        var starts = Days.Where(day => !Days.Contains((DayOfWeek)(((int)day + 6) % 7))).ToList();
-        return Days.Contains(DayOfWeek.Saturday) && Days.Contains(DayOfWeek.Sunday) && starts is [var start] ? start : DayOfWeek.Sunday;
+        if (!Days.Contains(DayOfWeek.Saturday) || !Days.Contains(DayOfWeek.Sunday))
+        {
+            return DayOfWeek.Sunday;
+        }
+
+        // All seven days have no first one
+        if (!Days.Contains(DayOfWeek.Monday) || Days.Count == 7)
+        {
+            return DayOfWeek.Monday;
+        }
+
+        var start = DayOfWeek.Saturday;
+        while (Days.Contains(start - 1))
+        {
+            start--;
+        }
+
+        return start;
     }
 
     /// <summary>

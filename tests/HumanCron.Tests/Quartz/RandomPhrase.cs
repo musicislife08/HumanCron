@@ -224,28 +224,24 @@ internal sealed record RandomPhrase(
     }
 
     /// <summary>
-    /// Weeks start on Sunday. When the phrase names Saturday and Sunday, they are one weekend, together with the days named right before or after it, unless other
-    /// days are named as well.
+    /// Weeks start on Sunday. When the phrase names Saturday and Sunday, they are one weekend at the end of a week from Monday on. When it also names that
+    /// Monday, the long weekend stays together, and the week starts with its first day.
     /// </summary>
     private LocalDate WeekStart(LocalDate date)
     {
         var start = IsoDayOfWeek.Sunday;
         if (Weekdays.Contains(IsoDayOfWeek.Saturday) && Weekdays.Contains(IsoDayOfWeek.Sunday))
         {
-            var first = IsoDayOfWeek.Saturday;
-            while (Weekdays.Contains(first - 1))
+            start = IsoDayOfWeek.Monday;
+            if (Weekdays.Contains(IsoDayOfWeek.Monday))
             {
-                first--;
+                // At most three weekdays are named, so the row ends before it comes around
+                start = IsoDayOfWeek.Saturday;
+                while (Weekdays.Contains(start - 1))
+                {
+                    start--;
+                }
             }
-
-            var last = IsoDayOfWeek.Monday;
-            while (Weekdays.Contains(last) && last < first)
-            {
-                last++;
-            }
-
-            var inRow = IsoDayOfWeek.Sunday - first + 1 + (last - IsoDayOfWeek.Monday);
-            start = inRow == Weekdays.Count ? first : start;
         }
 
         return date.DayOfWeek == start ? date : date.With(DateAdjusters.Previous(start));

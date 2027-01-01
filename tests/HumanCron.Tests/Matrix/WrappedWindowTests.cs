@@ -5,7 +5,6 @@ using HumanCron.Tests.Converters;
 using HumanCron.Tests.Cron;
 using HumanCron.Tests.Engines;
 using NodaTime;
-using Quartz;
 
 namespace HumanCron.Tests.Matrix;
 
@@ -16,30 +15,6 @@ namespace HumanCron.Tests.Matrix;
 [TestFixture]
 public class WrappedWindowTests
 {
-    private static readonly string[] Schedulers = ["Unix cron", "NCrontab", "Hangfire", "Quartz"];
-
-    private static ParseResult<string> Convert(string phrase, string scheduler, TranslationMode mode = TranslationMode.Strict) => scheduler switch
-    {
-        "Unix cron" => UnixConverting.Convert(phrase, mode: mode),
-        "NCrontab" => NCrontabConverting.Convert(phrase, mode: mode),
-        "Hangfire" => HangfireConverting.Convert(phrase, mode: mode),
-        _ => QuartzConverting.Convert(phrase, mode: mode) switch
-        {
-            ParseResult<IScheduleBuilder>.Success success => new ParseResult<string>.Success(success.Value.GetType().Name) { Warnings = success.Warnings },
-            var error => new ParseResult<string>.Error(((ParseResult<IScheduleBuilder>.Error)error).Message, ((ParseResult<IScheduleBuilder>.Error)error).Reason)
-        }
-    };
-
-    private static string Refuse(string phrase, string scheduler)
-    {
-        var result = Convert(phrase, scheduler);
-
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>(), $"{scheduler} '{phrase}': {result}");
-        var error = (ParseResult<string>.Error)result;
-        Assert.That(error.Reason, Is.EqualTo(ParseErrorReason.NotSupportedByTarget), error.Message);
-        return error.Message;
-    }
-
     [TestCase("every monday between 10pm and 6am",
         "The time between 10pm and 6am goes past midnight, but {0} only runs on the days that the phrase chooses. " +
         "It would run every hour from 12am to 6am and from 10pm to 11pm, every Monday. If that is fine, use \"every monday at hours 0-6,22,23\".")]
@@ -64,9 +39,9 @@ public class WrappedWindowTests
         "It would run at minutes 0 to 15 and 45 to 59 of every hour from 9am to 9:59am. If that is fine, use \"every day at minutes 0-15,45-59 at 9am\".")]
     public void Strict_RefusesAWindowThatCannotContinue(string phrase, string message)
     {
-        foreach (var scheduler in Schedulers)
+        foreach (var scheduler in EveryScheduler.Names)
         {
-            Assert.That(Refuse(phrase, scheduler), Is.EqualTo(string.Format(message, scheduler)));
+            Assert.That(EveryScheduler.Refuse(phrase, scheduler), Is.EqualTo(string.Format(message, scheduler)));
         }
     }
 
@@ -81,7 +56,7 @@ public class WrappedWindowTests
     [TestCase("every hour on monday between minutes 45 and 15")]
     [TestCase("every 2 hours between minutes 45 and 15")]
     [TestCase("every 5 minutes between 45 and 15 of each hour between hours 9 and 17")]
-    public void Quartz_RefusesInAllItsForms(string phrase) => Assert.That(Refuse(phrase, "Quartz"), Does.Contain("only runs").And.Contain("It would run "));
+    public void Quartz_RefusesInAllItsForms(string phrase) => Assert.That(EveryScheduler.Refuse(phrase, "Quartz"), Does.Contain("only runs").And.Contain("It would run "));
 
     [TestCase("every day between 10pm and 6am", "0 0-6,22,23 * * *")]
     [TestCase("every 15 minutes between hours 22 and 6", "*/15 0-6,22,23 * * *")]
@@ -103,7 +78,7 @@ public class WrappedWindowTests
 
     [Test]
     public void SkippedDays_HaveNoNightInOnePiece() => Assert.That(
-        Refuse("every 10 days between 10pm and 6am at minutes 0,30", "Quartz"),
+        EveryScheduler.Refuse("every 10 days between 10pm and 6am at minutes 0,30", "Quartz"),
         Does.Contain("It would run every 30 minutes from 12am to 5:30am and from 10pm to 11:30pm, every 10 days."));
 
     /// <summary>
@@ -114,7 +89,7 @@ public class WrappedWindowTests
     [TestCase("every 2 weeks on sunday,wednesday between 10pm and 6am", "every 2 weeks on Sunday and Wednesday.")]
     public void CountedRow_IsNamedInItsOrder(string phrase, string days)
     {
-        Assert.That(Refuse(phrase, "Quartz"), Does.Contain(days));
+        Assert.That(EveryScheduler.Refuse(phrase, "Quartz"), Does.Contain(days));
         Assert.That(QuartzConverting.Accept(phrase, mode: TranslationMode.Relaxed).Warnings[0].Message, Does.Contain(days));
     }
 
@@ -123,7 +98,7 @@ public class WrappedWindowTests
     /// </summary>
     [Test]
     public void ClosingHour_KeepsItsOwnMessage() => Assert.That(
-        Refuse("every 15 minutes between 10pm and 12am on monday", "Unix cron"), Does.Contain("would also run at 12:15am").And.Contain("between hours 22 and 23"));
+        EveryScheduler.Refuse("every 15 minutes between 10pm and 12am on monday", "Unix cron"), Does.Contain("would also run at 12:15am").And.Contain("between hours 22 and 23"));
 
     [TestCase("every monday between 10pm and 6am", "0 0-6,22,23 * * 1",
         "The time between 10pm and 6am goes past midnight, but Unix cron only runs on the days that the phrase chooses. " +

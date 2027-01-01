@@ -67,8 +67,14 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     // A changed copy has other dates, so it must not take over the counted ones
     private AskedPhrase(AskedPhrase original)
     {
-        (Count, Unit, Clauses) = (original.Count, original.Unit, original.Clauses);
+        (Count, Unit, Clauses, UsesSameDates) = (original.Count, original.Unit, original.Clauses, original.UsesSameDates);
     }
+
+    /// <summary>
+    /// Whether a step through a range that goes past the end of a month has the same dates in every month, as if all had 31 days. That is not what the words
+    /// ask, but what a scheduler can do instead.
+    /// </summary>
+    private bool UsesSameDates { get; init; }
 
     /// <summary>
     /// The dates with a run, counted once
@@ -136,7 +142,7 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     public double DatesPerYearInSteps(CronDialect dialect)
     {
         var range = Clauses.First(clause => clause.IsRange);
-        var step = this with { Count = WholeDays, Unit = "day" };
+        var step = this with { Count = WholeDays, Unit = "day", UsesSameDates = true };
         if (step.Count >= RangeLength)
         {
             return RangeLength >= 7 ? MonthsPerYear : DatesPerYearOrReplaced(
@@ -189,6 +195,24 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     /// </summary>
     public IReadOnlyList<int> NamedMonthsInRange =>
         Months is null ? [] : [.. Months.Where(month => EveryDay.Any(date => date.Month == month && IsInRange(date)))];
+
+    /// <summary>
+    /// The named months that the phrase reaches. Every 14 days from January 30 has nothing in February.
+    /// </summary>
+    public IReadOnlyList<int> NamedMonthsWithRuns =>
+        StepsThroughDates && Weekdays is null ? [.. NamedMonthsInRange.Intersect(Dates().Select(date => date.Month))] : NamedMonthsInRange;
+
+    private bool StepsThroughDates => HasRange && ((Unit == "day" && Count > 1) || (Unit == "hour" && Count > 24 && Count % 24 == 0));
+
+    /// <summary>
+    /// Whether it counts days from a date that some months do not have, and on past the end of the month. Then the range starts on the 1st instead.
+    /// </summary>
+    public bool StepsFromAMissingDate => StepsThroughDates && Weekdays is null && Clauses.First(clause => clause.IsRange) is { RangeStart: > 28 and var start, RangeLength: var length } && start + length - 1 > 31;
+
+    /// <summary>
+    /// How many dates a year with the same dates in every month
+    /// </summary>
+    public double DatesPerYearOnSameDates => (this with { UsesSameDates = true }).Dates().Count / 28d;
 
     private bool? _hasRangeEveryYear;
 
@@ -308,12 +332,24 @@ internal sealed record AskedPhrase(int Count, string Unit, IReadOnlyList<AskedCl
     }
 
     /// <summary>
-    /// "every 3 days between the 25th and 5th" counts from the 25th of every month
+    /// "every 3 days between the 25th and 5th" counts from each 25th: April 25, 28, May 1 and 4. When a month has no such day, the range starts with
+    /// the next one that exists, so that between the 31st and 5th starts on May 1.
     /// </summary>
     private bool StepsThroughTheRange(DateOnly date, int days)
     {
         var start = Clauses.First(clause => clause.IsRange).RangeStart;
-        return (date.Day - start + 31) % 31 % days == 0;
+        if (UsesSameDates)
+        {
+            return (date.Day - start + 31) % 31 % days == 0;
+        }
+
+        var month = new DateOnly(date.Year, date.Month, 1);
+        if (date.Day < start)
+        {
+            month = month.AddMonths(-1);
+        }
+
+        return (date.DayNumber - month.AddDays(start - 1).DayNumber) % days == 0;
     }
 
     /// <summary>

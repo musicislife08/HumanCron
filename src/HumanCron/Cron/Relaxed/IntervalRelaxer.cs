@@ -86,6 +86,13 @@ internal static class IntervalRelaxer
         _ => spec.DayOfWeek ?? spec.DayOfWeekStart ?? spec.DayOfWeekList![0]
     };
 
+    public static DayOfWeek LastWeekday(ScheduleSpec spec) => spec.DayPattern switch
+    {
+        DayPattern.Weekdays => DayOfWeek.Friday,
+        DayPattern.Weekends => DayOfWeek.Sunday,
+        _ => spec.DayOfWeek ?? spec.DayOfWeekEnd ?? spec.DayOfWeekList![^1]
+    };
+
     /// <summary>
     /// The number of days whose step through the month runs about as often, or null when only months do
     /// </summary>

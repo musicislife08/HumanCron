@@ -325,6 +325,9 @@ public class CronScheduleCompilerTests
     [
         "Use only one of them, for example", // a day of the month or a weekday
         "Use for example", // which weekday, day or month is meant
+        " of the month? Try", // which one of four or five Mondays
+        "does not say which day of the year. Try",
+        "For a single one, use for example", // one of several weekdays
         "To run only then, use", // only in the hour of the time
         "To run in those months only, use" // the chosen months instead of the interval
     ];

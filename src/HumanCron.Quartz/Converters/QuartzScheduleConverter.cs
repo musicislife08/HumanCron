@@ -63,7 +63,8 @@ public sealed class QuartzScheduleConverter : IQuartzScheduleConverter
     ///
     /// Examples:
     /// - Default: ToQuartzSchedule("every day at 2pm") → 2pm in system timezone
-    /// - Explicit: ToQuartzSchedule("every day at 2pm", EST) → 2pm EST (handles DST automatically)
+    /// - Explicit: ToQuartzSchedule("every day at 2pm", newYork) → 2pm in New York, also after clock changes.
+    ///   Callers outside of HumanCron set ScheduleParserOptions.TimeZone instead.
     /// </remarks>
     internal ParseResult<IScheduleBuilder> ToQuartzSchedule(
         string naturalLanguage,

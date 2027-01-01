@@ -2,6 +2,7 @@ using HumanCron.Cron.Days;
 using HumanCron.Cron.Relaxed;
 using HumanCron.Models.Internal;
 using HumanCron.Utilities;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -10,7 +11,8 @@ namespace HumanCron.Cron;
 /// <summary>
 /// Windows that continue in the next day, month or hour: between 10pm and 6am. Cron runs all hours of a window on the same date, so "every monday
 /// between 10pm and 6am" runs early on Monday and not early on Tuesday. That is what the phrase says only when the next day is chosen too. The same is true
-/// for dates and the next month, and for minutes and the next hour.
+/// for dates and the next month, and for minutes and the next hour. A step through dates, such as every 2 days between the 20th and 10th, cannot even go on
+/// into the next month, because the dates there depend on how long the last month was.
 /// </summary>
 internal static class WrappedWindow
 {
@@ -27,33 +29,50 @@ internal static class WrappedWindow
             schedule = schedule with { Hours = CronScheduleBuilder.Build(spec).Hours };
         }
 
-        if (DescribeProblem(spec, schedule, scheduler) is null || DescribeProblem(asked, schedule, scheduler) is not { } problem)
+        var interval = PhraseWriter.Interval(spec);
+        if (DescribeProblem(spec, schedule, scheduler, interval) is null || DescribeProblem(asked, schedule, scheduler, interval) is not { } problem)
         {
             return null;
+        }
+
+        IReadOnlyList<ScheduleSpec> alternatives = ListValues(spec, schedule) is { } listed ? [listed] : [];
+        if (StepsPastTheMonth(spec, schedule) && RunsInEveryMonth(schedule) && !SplitsHours(spec, schedule) && !SplitsMinutes(spec, schedule))
+        {
+            return new CompileRefusal(problem, "If you want that, use", alternatives);
         }
 
         var runs = CompileRules.IsEven(spec)
             ? ScheduleDescription.Describe(schedule, namesMidnight: true)
             : ScheduleDescription.DescribeEvery(InCountedOrder(schedule, spec.Unit), spec.Interval, spec.Unit, namesDay: schedule.Day is not EveryDay, namesMidnight: true);
-        return new CompileRefusal($"{problem} It would run {runs}.", "If that is fine, use", ListValues(spec, schedule) is { } listed ? [listed] : []);
+        return new CompileRefusal($"{problem} It would run {runs}.", "If that is fine, use", alternatives);
     }
 
     /// <summary>
     /// "Saturday and Sunday" for a counted weekend, which is one weekend and not the two ends of a week
     /// </summary>
     private static CronSchedule InCountedOrder(CronSchedule schedule, IntervalUnit unit) =>
-        unit == IntervalUnit.Weeks && schedule.Day is DaysOfWeek weekdays ? schedule with { Day = weekdays.InOrderFrom(weekdays.StartOfWeekendRow()) } : schedule;
+        unit == IntervalUnit.Weeks && schedule.Day is DaysOfWeek weekdays ? schedule with { Day = weekdays.InOrderFrom(weekdays.StartOfCountedWeek()) } : schedule;
 
     /// <summary>
     /// Why the window does not mean what the phrase says, or null when it does
     /// </summary>
-    public static string? DescribeProblem(ScheduleSpec spec, CronSchedule schedule, string scheduler)
+    /// <param name="spec">The phrase</param>
+    /// <param name="schedule">When it would run</param>
+    /// <param name="scheduler">The name of the target at the start of a sentence</param>
+    /// <param name="interval">The interval in the words of the phrase</param>
+    public static string? DescribeProblem(ScheduleSpec spec, CronSchedule schedule, string scheduler, string interval)
     {
         string?[] problems =
         [
             SplitsHours(spec, schedule)
                 ? $"The time between {PhraseText.Hour(spec.HourStart!.Value)} and {PhraseText.Hour(spec.HourEnd!.Value)} goes past midnight, " +
                   $"but {scheduler} only runs on the days that the phrase chooses."
+                : null,
+            StepsPastTheMonth(spec, schedule)
+                ? $"Between the {PhraseText.Ordinal(spec.DayStart!.Value)} and {PhraseText.Ordinal(spec.DayEnd!.Value)}, {interval} counts on past the end of the month" +
+                  (RunsInEveryMonth(schedule)
+                      ? $". The days after that depend on how long the month is, but {scheduler} uses the same dates in every month."
+                      : $", but {scheduler} only runs in the months that the phrase chooses, and always on the same dates.")
                 : null,
             SplitsDates(spec, schedule)
                 ? $"The days between the {PhraseText.Ordinal(spec.DayStart!.Value)} and {PhraseText.Ordinal(spec.DayEnd!.Value)} go past the end of the month, " +
@@ -72,8 +91,32 @@ internal static class WrappedWindow
         (SkipsPeriods(spec) || !schedule.RunsEveryDay);
 
     private static bool SplitsDates(ScheduleSpec spec, CronSchedule schedule) =>
-        spec is { DayStart: { } start, DayEnd: { } end } && start > end &&
-        (SkipsPeriods(spec) || schedule.Year is not null || schedule.Months.Values(1, 12).Count < 12) && schedule.SampleDates().Any(date => date.Day <= end);
+        spec is { DayStart: { } start, DayEnd: { } end, DayStep: null or 1 } && start > end &&
+        (SkipsPeriods(spec) || !RunsInEveryMonth(schedule)) && schedule.SampleDates().Any(date => date.Day <= end);
+
+    private static bool RunsInEveryMonth(CronSchedule schedule) => schedule.Year is null && schedule.Months.Values(1, 12).Count == 12;
+
+    /// <summary>
+    /// Whether a step through a range of dates has a run after the end of a month, counted with the real length of that month. Cron counts as if all months had
+    /// 31 days: every 5 days between the 16th and 3rd has nothing after the 31st then, but after November 26 comes December 1.
+    /// </summary>
+    private static bool StepsPastTheMonth(ScheduleSpec spec, CronSchedule schedule)
+    {
+        if (spec is not { DayStart: { } start, DayEnd: { } end, DayStep: > 1 and var step } || start <= end)
+        {
+            return false;
+        }
+
+        // A range can start in one of the months, or in the one before and end in it
+        var lengths = from year in new[] { schedule.Year ?? 2027, schedule.Year ?? 2028 } // a common year and a leap year
+            from month in schedule.Months.Values(1, 12)
+            from before in new[] { 0, 1 }
+            let first = new DateOnly(year, month, 1).AddMonths(-before)
+            select DateTime.DaysInMonth(first.Year, first.Month);
+
+        // Without a 31st, the range starts on the 1st
+        return lengths.Any(length => start > length || start + ((length - start) / step + 1) * step - length <= end);
+    }
 
     /// <summary>
     /// The last window of a day continues in the next one, so that every hour of Monday is not enough
@@ -92,7 +135,7 @@ internal static class WrappedWindow
     /// </summary>
     private static ScheduleSpec? ListValues(ScheduleSpec spec, CronSchedule schedule)
     {
-        if (SplitsDates(spec, schedule))
+        if (SplitsDates(spec, schedule) || StepsPastTheMonth(spec, schedule))
         {
             if (spec.Unit < IntervalUnit.Days)
             {

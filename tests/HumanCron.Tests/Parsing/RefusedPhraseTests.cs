@@ -1,5 +1,8 @@
 using System.Text.RegularExpressions;
+using HumanCron.Models;
+using HumanCron.Models.Internal;
 using HumanCron.Parsing;
+using HumanCron.Tests.Cron;
 
 namespace HumanCron.Tests.Parsing;
 
@@ -9,48 +12,69 @@ namespace HumanCron.Tests.Parsing;
 [TestFixture]
 public partial class RefusedPhraseTests
 {
-    private const string WhichMonday =
-        """Which Monday of the month? Try "every month on 1st monday" or "every month on last monday".""";
-
-    [TestCase("every month on monday")]
-    [TestCase("every month on mon")]
-    [TestCase("every month on monday in january")]
-    [TestCase("every month on monday at 9am")]
-    public void MonthlyOnAWeekday_AsksWhichOne(string phrase)
+    /// <summary>
+    /// The suggestions keep the rest of the phrase
+    /// </summary>
+    [TestCase("every month on monday", "every month on 1st monday", "every month on last monday")]
+    [TestCase("every month on mon", "every month on 1st monday", "every month on last monday")]
+    [TestCase("every month on monday in january", "every month on 1st monday in january", "every month on last monday in january")]
+    [TestCase("every month on monday at 9am", "every month on 1st monday at 9am", "every month on last monday at 9am")]
+    [TestCase("every month on monday between 9am and 5pm", "every month on 1st monday between hours 9 and 17", "every month on last monday between hours 9 and 17")]
+    public void MonthlyOnAWeekday_AsksWhichOne(string phrase, string first, string last)
     {
-        var message = PhraseParsing.Refuse(phrase);
+        var message = Compiling.Refuse(phrase);
 
-        Assert.That(message, Is.EqualTo(WhichMonday));
-        Assert.That(message, Does.Not.Contain("every monday"));
+        Assert.That(message, Is.EqualTo($"Which Monday of the month? Try \"{first}\" or \"{last}\"."));
         Assert.That(PhraseParsing.Accept(phrase, TranslationMode.Relaxed).DayOfWeek, Is.EqualTo(DayOfWeek.Monday));
     }
 
-    [TestCase("every year on monday")]
-    [TestCase("every 2 years on mondays at 9am")]
-    public void YearlyOnAWeekday_IsRefusedOnlyInStrict(string phrase)
+    [TestCase("every year on monday", "every year on 1st monday in january", "every year on last monday in december")]
+    [TestCase("every year on mondays at 9am", "every year on 1st monday in january at 9am", "every year on last monday in december at 9am")]
+    [TestCase("every year on monday in june at 9am", "every year on 1st monday in june at 9am", "every year on last monday in june at 9am")]
+    public void YearlyOnAWeekday_IsRefusedOnlyInStrict(string phrase, string first, string last)
     {
-        Assert.That(PhraseParsing.Refuse(phrase), Does.Contain("on 1st monday in january"));
+        Assert.That(Compiling.Refuse(phrase), Is.EqualTo($"\"on monday\" does not say which day of the year. Try \"{first}\" or \"{last}\"."));
         Assert.That(PhraseParsing.Accept(phrase, TranslationMode.Relaxed).DayOfWeek, Is.EqualTo(DayOfWeek.Monday));
     }
 
-    [Test]
-    public void MonthlyOnWeekdays_SuggestsOneDay()
+    [TestCase("every month on weekdays at 9am", "Which weekday of the month? Try \"every month on last weekday at 9am\" or \"every month on weekday nearest the 1st at 9am\".")]
+    [TestCase("every month on weekends at 9am", "Which weekend day of the month? Try \"every month on 1st saturday at 9am\" or \"every month on last sunday at 9am\".")]
+    // One run a month cannot have both days, and the message says that
+    [TestCase("every month on monday,friday at 9am",
+        "\"on monday,friday\" does not say which day of the month. For a single one, use for example \"every month on 1st monday at 9am\" or \"every month on last friday at 9am\".")]
+    [TestCase("every month on monday,friday,monday",
+        "\"on monday,friday,monday\" does not say which day of the month. For a single one, use for example \"every month on 1st monday\" or \"every month on last monday\".")]
+    [TestCase("every year on tuesday-thursday",
+        "\"on tuesday-thursday\" does not say which day of the year. For a single one, use for example \"every year on 1st tuesday in january\" or " +
+        "\"every year on last thursday in december\".")]
+    public void MonthlyOnSeveralDays_SuggestsOneDay(string phrase, string message)
     {
-        var message = PhraseParsing.Refuse("every month on weekdays");
-
-        Assert.That(message, Does.Contain("every month on last weekday"));
-        Assert.That(message, Does.Contain("every month on weekday nearest the 1st"));
-        Assert.That(PhraseParsing.Accept("every month on weekdays", TranslationMode.Relaxed).DayPattern, Is.Not.Null);
-    }
-
-    [TestCase("every month in january")]
-    [TestCase("every 3 months in jan")]
-    [TestCase("every month at 9am between june and august")]
-    public void MonthIntervalWithNamedMonth(string phrase)
-    {
-        PhraseParsing.Refuse(phrase);
+        Assert.That(Compiling.Refuse(phrase), Is.EqualTo(message));
         PhraseParsing.Accept(phrase, TranslationMode.Relaxed);
     }
+
+    [TestCase("every month in january", "every month on the 1st in january", "every day in january")]
+    [TestCase("every month in january at 9am", "every month on the 1st in january at 9am", "every day in january at 9am")]
+    [TestCase("every month at 9am between june and august", "every month on the 1st between june and august at 9am", "every day between june and august at 9am")]
+    public void MonthIntervalWithNamedMonth(string phrase, string first, string second)
+    {
+        Assert.That(Compiling.Refuse(phrase), Does.EndWith($"Use for example \"{first}\" or \"{second}\"."));
+        PhraseParsing.Accept(phrase, TranslationMode.Relaxed);
+    }
+
+    /// <summary>
+    /// The parser offers another interval for these, and keeps the other words
+    /// </summary>
+    [TestCase("every day on the 15th at 9am", "every month on the 15th at 9am")]
+    [TestCase("at 9am every day on the 15th in january", null)]
+    [TestCase("every day at 9am on the 15th in january", "every month at 9am on the 15th in january")]
+    [TestCase("on 15 every day at 9am", "every month on 15 at 9am")]
+    [TestCase("every 2 weeks on last friday at 9am in year 2027", "every month on last friday at 9am in year 2027")]
+    [TestCase("every hour between 0 and 30 of each hour on monday", "every 5 minutes between 0 and 30 of each hour on monday")]
+    // Only one of the two days can stay
+    [TestCase("every monday on the 15th", null)]
+    public void OtherInterval_KeepsTheOtherWords(string phrase, string? suggestion) => Assert.That(
+        PhraseParsing.Refuse(phrase), suggestion is null ? Does.Not.Contain(" for example \"") : Does.EndWith($", for example \"{suggestion}\"."));
 
     [TestCase("every year on february 30", "february 30")]
     [TestCase("every month on february 30", "february 30")]
@@ -135,7 +159,7 @@ public partial class RefusedPhraseTests
     [TestCase("every month on last day on monday")]
     public void DayOfMonthWithWeekday(string phrase)
     {
-        Assert.That(PhraseParsing.Refuse(phrase), Does.Contain("on monday"));
+        Assert.That(Compiling.Refuse(phrase), Does.Contain("monday"));
         Assert.That(PhraseParsing.Accept(phrase, TranslationMode.Relaxed).DayOfWeek, Is.EqualTo(DayOfWeek.Monday));
     }
 
@@ -160,12 +184,28 @@ public partial class RefusedPhraseTests
     [TestCase("every month on 1st and 15th", "every month on the 1st and 15th")]
     [TestCase("on monday", "every monday")]
     [TestCase("on weekdays at 9am", "every weekday at 9am")]
+    [TestCase("every other day at 9am", "every 2 days at 9am")]
+    [TestCase("every other week on friday", "every 2 weeks on friday")]
+    [TestCase("every other friday at 9am", "every 2 weeks on friday at 9am")]
+    [TestCase("first monday", "every month on 1st monday")]
+    [TestCase("first monday of the month at 9am", "every month on 1st monday of the month at 9am")]
+    [TestCase("every first monday at 9am", "every month on 1st monday at 9am")]
+    [TestCase("every month on the third friday", "every month on the 3rd friday")]
+    [TestCase("last friday at 9am", "every month on last friday at 9am")]
+    [TestCase("every tuesday to thursday", "every tuesday-thursday")]
+    [TestCase("every hour on tuesday through thursday", "every hour on tuesday-thursday")]
+    [TestCase("every day between 9 and 17", "every day between hours 9 and 17")]
+    [TestCase("every 2 hours between 9 and 17 on monday", "every 2 hours between hours 9 and 17 on monday")]
     public void NearMiss_SaysWhatToWrite(string phrase, string suggestion) =>
         Assert.That(PhraseParsing.Refuse(phrase), Does.Contain($"\"{suggestion}\""));
 
     [TestCase("every day at 9:15am and 5pm")]
     [TestCase("every 30 minutes at 9am and 5pm")]
     [TestCase("every day at hours 9 and 25")]
+    // Every other Monday, or the second of the month?
+    [TestCase("every second monday")]
+    // Minutes or hours?
+    [TestCase("every 5 minutes between 9 and 17")]
     public void NearMissWithoutAnEqualPhrase_SuggestsNothing(string phrase) =>
         Assert.That(PhraseParsing.Refuse(phrase), Does.Not.Contain("Try "));
 
@@ -194,7 +234,9 @@ public partial class RefusedPhraseTests
     [TestCase("every monday and thursday")]
     public void EveryQuotedExample_Parses(string phrase)
     {
-        var message = PhraseParsing.Refuse(phrase);
+        var message = new NaturalLanguageParser().Parse(phrase, new ScheduleParserOptions()) is ParseResult<ScheduleSpec>.Success
+            ? Compiling.Refuse(phrase)
+            : PhraseParsing.Refuse(phrase);
         var examples = QuotedExamples().Matches(message).Select(match => match.Groups[1].Value)
             .Where(example => example != phrase && example.Contains(' ')).ToList();
 

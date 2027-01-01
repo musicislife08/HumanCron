@@ -68,11 +68,17 @@ internal static class ClauseRelaxer
     }
 
     /// <summary>
-    /// "every hour at minutes 0,30 at 9am": the interval says how often, so the hour goes
+    /// "every hour at minutes 0,30 at 9am" and "every hour at 9am": the interval says how often, so the time goes
     /// </summary>
     private static Draft DropUnusedTime(Draft draft, CronDialect dialect)
     {
         var spec = draft.Spec;
+        if (CompileRules.HasTimeWithoutEffect(spec))
+        {
+            return (draft with { Spec = spec with { TimeOfDay = null } })
+                .Because($"{CompileRules.DescribeTimeWithoutEffect(spec)}, so {dialect.Name} leaves out \"{PhraseWriter.Time(spec)}\".");
+        }
+
         return CompileRules.LeavesHourOpen(spec)
             ? (draft with { Spec = spec with { TimeOfDay = null } })
             .Because($"\"{PhraseWriter.Interval(spec)}\" and \"{PhraseWriter.Time(spec)}\" do not say whether to run only in that hour, so {dialect.Name} runs in every hour.")

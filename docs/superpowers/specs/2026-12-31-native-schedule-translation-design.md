@@ -89,6 +89,7 @@ An interval of seconds, minutes, hours or months that equals an even interval of
 interval: `every 120 minutes` is every 2 hours. `every 48 hours` is 2 days and `every 24 months` is 2 years,
 so they stay errors.
 `every 12 months in april` stays an error too, like `every month in april`: it does not say which day.
+7 days or 168 hours with a weekday are a week on every target: `every 7 days on monday` is every Monday. `every 7 days` alone stays an error in cron.
 
 Everything else is an error in cron, including `every 45 minutes`, `every 7 days` and
 `every 2 days`. The error suggests a phrase that does work. Quartz expresses these natively
@@ -96,6 +97,19 @@ in other ways.
 
 Cron's own step stays available through the range wording, which states the restart:
 `every 2 days between the 1st and 31st of each month`.
+
+### Words without effect
+
+An accepted phrase has no words that change nothing, unless they only say what would happen anyway, such as `every day at midnight`. So strict refuses a time
+next to an interval of 1 second or 1 minute, and next to `every hour` (or 60 minutes) when the time is on the full hour. `every hour at 9am` runs 24 times a day with and without
+the time. The error suggests `every day at 9am`, and for minutes and seconds also `every minute at hours 9`. `every hour at 9:30am` stays and uses the minute. Longer
+intervals stay, because the time says where the count starts. Relaxed leaves the time out and says so.
+
+### Suggestions
+
+A suggestion keeps every part of the phrase that the message does not name as changed: `every month on monday at 9am` suggests `every month on 1st monday at 9am`.
+The parser refuses only text it does not understand, contradictions and dates that never occur. Phrases that leave something open are refused for the target, with the
+whole phrase kept.
 
 ### Windows that wrap
 
@@ -110,6 +124,12 @@ such a window is exact only when the next larger unit is unrestricted:
 | minutes | every hour of every day |
 
 An interval that skips days, weeks, months or years counts as a restriction. A window that has no run after the wrap is exact too.
+
+A step through dates that wrap is never exact when it has a run after the end of a month: `every 2 days between the 20th and 10th` comes to July 2 after June 30, but to August 1
+after July 30. Cron has the same dates in every month. This is counted from the real start date with the real length of each month, before looking for a run after the
+wrap: `every 5 days between the 16th and 3rd` has none after a 31st, but December 1 after November 26. In a month without the first date, the range starts on the 1st. Strict
+refuses on every target and in every Quartz form, and offers the list of dates as a different choice. Relaxed runs the same dates in every month, with a warning. A step
+without such a run stays exact (`every 20 days between the 20th and 5th`), and so does a step of 1.
 
 Otherwise strict refuses on every target and in every Quartz form, says what would run, and suggests the list (`every monday at hours 0-6,22,23`), which does not
 sound like one night. Relaxed runs the hours of each date, with a warning that says so. Cron to text uses the list.
@@ -163,6 +183,8 @@ it skips months: every 24 days from the 31st are the 31st.
 | `every year on last day` and other "last" days without a month | December |
 | `every 3 months on april 10` | every April 10 |
 | `every month on monday`, `every month on weekdays` | the first Monday, the first weekday; the 1st on Unix |
+| `every hour at 9am`, `every minute at 9am` | every hour, every minute, without the time |
+| `every 2 days between the 20th and 10th` | the same dates in every month: 1, 3, 5, 7, 9, 20, 22 to 30 |
 | Nth weekday on Unix | the first day it can fall on: 1, 8, 15, 22; the 28th for the 5th and last |
 | Last weekday of the month on NCrontab (`last monday`) | the 4th |
 | Last day, `3rd to last day` without `L` | 28, and 28 minus the offset |
@@ -183,7 +205,7 @@ way to return a warning. A caller who wants relaxed there converts the phrase fi
 | Reason | Meaning |
 | --- | --- |
 | `NotUnderstood` | the phrase is not valid HumanCron language |
-| `NotSupportedByTarget` | the phrase is valid, but this target cannot express it |
+| `NotSupportedByTarget` | the phrase is valid, but this target cannot express it, or it leaves something open that no target decides (which Monday) |
 | `BelowMinInterval` | the schedule runs more often than `MinInterval` allows |
 
 The message names the part that failed.
@@ -255,7 +277,8 @@ which Monday.
 ### 1. Unix
 
 - The target is Vixie-style crontab, as on common Linux distributions and macOS.
-- Errors: seconds, years, last day, nth weekday, nearest weekday, uneven intervals.
+- Errors: seconds, years, last day, nth weekday, nearest weekday, uneven intervals. The last day of months that always have the same length is a date, also in
+  NCrontab: `every month on last day in june` is June 30.
 - Weekdays are written as numbers. The manual does not allow ranges or lists of names.
 - When the user's zone differs from the server's, the day must move with the hour: Monday 11pm in
   Phoenix is `0 6 * * 2` in UTC. Hour lists and ranges must move too, and so must the month:
@@ -300,10 +323,11 @@ error.
 3. **Calendar interval** for uneven intervals of seconds, minutes and hours, such as
    `every 45 minutes`. Measured: recurrence rules misplace these when clocks change.
 
-- A weekend stays together: `every 2 weeks on weekends` is every second Saturday with the Sunday after it. When the weekdays of an interval of several weeks are
-  two or more days in a row that go from Saturday to Sunday, their counted week starts with the first of them (`WKST=SA`, or `WKST=FR` for `friday-monday`),
-  in every written form. Measured with Quartz 4.0.0 and 4.11.0: every week start is honored. All other weeks start on Sunday, and `every week` is Sunday. A rule
-  that splits such a row has no phrase, and the error names the day on which its weeks start.
+- A weekend stays together: `every 2 weeks on weekends` is every second Saturday with the Sunday after it. When the weekdays of an interval of several weeks contain both
+  Saturday and Sunday, their counted week starts on Monday, in every written form. When the row goes on into Monday, it starts on the first day of that row. So `weekends`,
+  `thursday-sunday` and all seven days use `WKST=MO`, `friday-monday` uses `FR`, and `saturday,sunday,monday` uses `SA`. `wednesday,saturday,sunday` uses `MO`: Wednesday
+  January 6, Saturday 9, Sunday 10, then two weeks later. Measured with Quartz 4.0.0 and 4.11.0: every week start is honored. All other weeks start on Sunday, also
+  `friday,sunday`, and `every week` is Sunday. A rule that counts such days in other weeks has no phrase, and the error names the day on which its weeks start.
 - `every 5 months on 31` skips months without a 31st, like cron. Several years on February 29 start on
   the next February 29 and skip counted years without one, with a warning. An interval that would run only
   once within 100 years is an error. Quartz fails when it finds no next run.

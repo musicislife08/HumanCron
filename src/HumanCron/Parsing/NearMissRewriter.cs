@@ -1,5 +1,6 @@
 using HumanCron.Models;
 using HumanCron.Models.Internal;
+using HumanCron.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,6 +30,12 @@ internal static partial class NearMissRewriter
         }
 
         text = MisspelledName().Replace(text, match => FullNames[match.Value]);
+        text = EveryOtherWeekday().Replace(text, "every 2 weeks on $1");
+        text = EveryOtherUnit().Replace(text, "every 2 $1s");
+        text = OrdinalWord().Replace(text, match => $"{PhraseText.Ordinal(Array.IndexOf(Ordinals, match.Groups["nth"].Value) + 1)} {match.Groups["day"].Value}");
+        text = StartsWithDayOfMonth().Replace(text, "every month on $1");
+        text = WeekdayRange().Replace(text, "$1-$2");
+        text = HoursWithoutName().Replace(text, "$1 between hours $2 and $3");
         text = StartsWithOnWeekday().Replace(text, "every $1");
         text = WeekdayList().Replace(text, match => $"{match.Groups["start"].Value} {WithCommas(match.Groups["list"].Value)}");
         text = MonthList().Replace(text, match => $"in {WithCommas(match.Groups["list"].Value.Replace(" in ", " "))}");
@@ -44,6 +51,8 @@ internal static partial class NearMissRewriter
         ["everyday"] = "every day",
         ["sept"] = "september"
     };
+
+    private static readonly string[] Ordinals = ["first", "second", "third", "fourth", "fifth"];
 
     private static string WithCommas(string list) =>
         string.Join(',', list.Replace(" and ", ",").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
@@ -78,6 +87,27 @@ internal static partial class NearMissRewriter
 
     [GeneratedRegex(@"\b(?:everyday|sept)\b")]
     private static partial Regex MisspelledName();
+
+    [GeneratedRegex($@"^every other ({ClausePatterns.Weekday}){ClausePatterns.End}")]
+    private static partial Regex EveryOtherWeekday();
+
+    [GeneratedRegex($@"^every other (day|week|month|year|hour|minute|second)s?{ClausePatterns.End}")]
+    private static partial Regex EveryOtherUnit();
+
+    // "every second monday" can also mean every other Monday
+    [GeneratedRegex($@"(?<!^every )\b(?<nth>second) (?<day>{ClausePatterns.Weekday})\b|\b(?<nth>first|third|fourth|fifth) (?<day>{ClausePatterns.Weekday})\b")]
+    private static partial Regex OrdinalWord();
+
+    /// <summary>"1st monday", "every 1st monday", "last friday"</summary>
+    [GeneratedRegex($@"^(?:every )?(?:the )?((?:[1-5](?:st|nd|rd|th)|last) {ClausePatterns.Weekday})(?=$|,| )")]
+    private static partial Regex StartsWithDayOfMonth();
+
+    [GeneratedRegex($@"\b({ClausePatterns.Weekday}) (?:to|through|until) ({ClausePatterns.Weekday})\b")]
+    private static partial Regex WeekdayRange();
+
+    /// <summary>"every day between 9 and 17". With an interval of minutes, these could be minutes too.</summary>
+    [GeneratedRegex($@"^(every (?:(?:[0-9]+ )?(?:day|hour)s?|weekday|weekend|{ClausePatterns.Weekday}))\b between ([0-9]+) and ([0-9]+){ClausePatterns.End}(?! of )")]
+    private static partial Regex HoursWithoutName();
 
     [GeneratedRegex($@"^on ({ClausePatterns.Weekday}|weekday|weekend)s?(?=$|,| )(?!.* every )")]
     private static partial Regex StartsWithOnWeekday();

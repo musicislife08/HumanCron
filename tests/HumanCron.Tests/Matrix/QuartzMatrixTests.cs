@@ -28,7 +28,6 @@ public class QuartzMatrixTests
         ["every month on weekday nearest the 31st at 9am", "0 0 9 31W * ?"],
         ["on last friday in january at 9am", "0 0 9 ? 1 FRIL"],
         ["every month on last day in year 2027", "0 0 0 L * ? 2027"],
-        ["every 7 days on monday at 9am", "0 0 9 ? * MON"],
         ["every 120 minutes", "0 0 */2 * * ?"],
     ];
 
@@ -103,11 +102,9 @@ public class QuartzMatrixTests
                 continue;
             }
 
-            // Weekly in days or hours is every week on that weekday, which only Quartz accepts
-            var model = phrase.Replace("every 168 hours on ", "every ").Replace("every 7 days on ", "every ");
             Assert.That(
                 new QuartzEngine().Next(cron, DateTimeZone.Utc, QuartzConverting.Now, 4),
-                Is.EqualTo(ModelFireTimes.Next(Model(model), QuartzConverting.Now.InUtc().LocalDateTime, 4)),
+                Is.EqualTo(ModelFireTimes.Next(Model(phrase), QuartzConverting.Now.InUtc().LocalDateTime, 4)),
                 $"'{phrase}' became '{cron}'");
         }
     }
@@ -132,5 +129,5 @@ public class QuartzMatrixTests
     }
 
     private static CronSchedule Model(string phrase) =>
-        Compiling.Accept(phrase.Replace("every 7 days on ", "every ")).RunBy(CronDialect.Quartz);
+        Compiling.Accept(phrase).RunBy(CronDialect.Quartz);
 }

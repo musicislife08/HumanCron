@@ -21,7 +21,7 @@ internal static class PhraseWriter
         List<string?> clauses = spec switch
         {
             { Unit: IntervalUnit.Weeks, Interval: 1 } when weekdays is not null =>
-                [$"every {weekdays}", day, month, Hours(spec), Minutes(spec)],
+                [$"every {(spec.DayPattern is null ? weekdays : weekdays[..^1])}", day, month, Hours(spec), Minutes(spec)],
             { Unit: IntervalUnit.Minutes } => [Interval(spec), Minutes(spec), Hours(spec), day, On(weekdays), month],
             { Unit: IntervalUnit.Hours } => [Interval(spec), Hours(spec), Minutes(spec), day, On(weekdays), month],
             _ => [Interval(spec), day, On(weekdays), month, Hours(spec), Minutes(spec)]

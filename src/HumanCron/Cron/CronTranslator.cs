@@ -79,7 +79,7 @@ internal sealed class CronTranslator
             return new ParseResult<string>.Error(compileError.Message, compileError.Reason, compileError.Exception);
         }
 
-        var schedule = ((ParseResult<CronSchedule>.Success)compileResult).Value;
+        var schedule = DayRelaxer.WithKnownLastDay(((ParseResult<CronSchedule>.Success)compileResult).Value, _dialect);
         if (floor?.FindViolation(TightestGapCalculator.Calculate(schedule)) is { } violation)
         {
             return new ParseResult<string>.Error(violation, ParseErrorReason.BelowMinInterval);

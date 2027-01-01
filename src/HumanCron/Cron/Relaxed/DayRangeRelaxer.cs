@@ -50,7 +50,10 @@ internal static class DayRangeRelaxer
         var days = IntervalAdvice.Days(spec);
         var inWeeks = spec.Unit == IntervalUnit.Weeks;
         var step = inWeeks && spec.Interval > 3 ? null : IntervalRelaxer.DayStep(days);
-        var relaxed = draft with { Spec = step is null ? IntervalRelaxer.InMonths(spec, days) : spec with { Interval = 1, Unit = IntervalUnit.Days } };
+
+        // 7 days are a week, which does not step through the dates
+        var asDays = inWeeks ? spec with { DayStep = null } : spec;
+        var relaxed = draft with { Spec = step is null ? IntervalRelaxer.InMonths(asDays, days) : asDays with { Interval = 1, Unit = IntervalUnit.Days } };
 
         var range = DayRange.Of(spec);
         var schedule = relaxed.Build();

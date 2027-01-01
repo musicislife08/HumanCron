@@ -1,3 +1,4 @@
+using HumanCron.Cron.Days;
 using HumanCron.Models.Internal;
 
 namespace HumanCron.Cron;
@@ -9,10 +10,16 @@ internal static class IntervalUnits
 {
     /// <summary>
     /// The same schedule in a larger unit when only that one divides evenly: 120 minutes becomes 2 hours,
-    /// 1440 minutes becomes 1 day. Stops at days, because a week would also choose the weekday.
+    /// 1440 minutes becomes 1 day. Stops at days, because a week would also choose the weekday. When the phrase names one, "every 7 days on monday" is
+    /// every Monday.
     /// </summary>
     public static ScheduleSpec Simplify(ScheduleSpec spec)
     {
+        if (DayRuleReader.OfWeek(spec).Count > 0 && DayRuleReader.OfMonth(spec).Count == 0 && InLargestUnit(spec) is { Unit: IntervalUnit.Weeks, Interval: 1 } weekly)
+        {
+            return weekly;
+        }
+
         var larger = spec;
         while (!CompileRules.IsEven(larger) && larger.Unit < IntervalUnit.Days && CountsWholeLargerUnits(larger))
         {
@@ -74,7 +81,6 @@ internal static class IntervalUnits
 
     private static bool ChoosesValuesOfItsUnit(ScheduleSpec spec) => spec.Unit switch
     {
-        IntervalUnit.Seconds => spec.Second.HasValue || spec.SecondStart.HasValue || spec.SecondList is { Count: > 0 },
         IntervalUnit.Minutes => spec.MinuteStart.HasValue || spec.MinuteList is { Count: > 0 },
         IntervalUnit.Hours => spec.HourStart.HasValue || spec.HourList is { Count: > 0 },
         _ => false

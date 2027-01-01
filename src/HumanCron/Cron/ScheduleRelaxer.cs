@@ -29,13 +29,17 @@ internal static class ScheduleRelaxer
         var schedule = window.Schedule with { Day = day.Rule };
         var namesMidnight = spec.TimeOfDay is not null;
 
-        var wrapped = WrappedWindow.DescribeProblem(draft.Spec, schedule, dialect.Name);
+        var wrapped = WrappedWindow.DescribeProblem(draft.Spec, schedule, dialect.Name, PhraseWriter.Interval(spec));
+
+        // A time that says nothing is dropped, which does not change when it runs
         var simplified = IntervalUnits.Simplify(spec);
-        if (CompileRules.RunsByDate(simplified) && schedule.HasSameFireTimes(CronScheduleBuilder.Build(simplified)))
+        var dropsTime = CompileRules.HasTimeWithoutEffect(simplified);
+        var written = dropsTime ? simplified with { TimeOfDay = null } : simplified;
+        var runsAsWritten = CompileRules.RunsByDate(written) && schedule.HasSameFireTimes(CronScheduleBuilder.Build(written));
+        schedule = runsAsWritten && wrapped is not null ? WithoutMissingDates(schedule) : schedule;
+        if (runsAsWritten && !dropsTime)
         {
-            return wrapped is null
-                ? new RelaxedSchedule(schedule, [], namesMidnight)
-                : new RelaxedSchedule(WithoutMissingDates(schedule), [wrapped], namesMidnight);
+            return new RelaxedSchedule(schedule, wrapped is null ? [] : [wrapped], namesMidnight);
         }
 
         var years = withoutYear.Problems.Count;
