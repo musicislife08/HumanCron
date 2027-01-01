@@ -75,7 +75,6 @@ HumanCron/                                  # Standalone repository
 │   ├── Converters/
 │   │   └── Unix/
 │   │       ├── UnixCronConverter.cs          # Implements IHumanCronConverter
-│   │       ├── UnixCronBuilder.cs            # ScheduleSpec → 5-part cron (internal)
 │   │       ├── UnixCronParser.cs             # Main entry point
 │   │       ├── UnixCronParser.DayOfWeek.cs   # Day-of-week parsing
 │   │       ├── UnixCronParser.Month.cs       # Month parsing
@@ -546,7 +545,7 @@ Benefits: Type-safe, exhaustive pattern matching, compiler-enforced completeness
 CompactList([0,1,2,3,4,8,9,10,11,12,20]) → "0-4,8-12,20"
 ```
 
-Used by both UnixCronBuilder and QuartzCronBuilder for DRY formatting.
+Used by both CronRenderer and QuartzCronBuilder for DRY formatting.
 
 ## Testing Strategy
 
@@ -577,7 +576,7 @@ Used by both UnixCronBuilder and QuartzCronBuilder for DRY formatting.
 2. Implement `IHumanCronConverter` interface
 3. Create internal `ScheduleSpec` model
 4. Implement `NaturalLanguageParser` (text → ScheduleSpec)
-5. Implement `UnixCronBuilder` (ScheduleSpec → 5-part cron)
+5. Implement `CronRenderer` (compiled schedule → 5-part cron)
 6. Implement `UnixCronParser` (5-part cron → ScheduleSpec)
 7. Implement `UnixCronConverter` (ties everything together)
 8. Add comprehensive unit tests

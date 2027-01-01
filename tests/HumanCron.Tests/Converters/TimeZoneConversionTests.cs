@@ -7,7 +7,7 @@ using NodaTime.Testing;
 namespace HumanCron.Tests.Converters;
 
 /// <summary>
-/// Tests for UnixCronBuilder.ConvertTimeToLocal() - timezone conversion logic for Unix cron expressions
+/// Tests for moving times from the user's zone to the server's zone in Unix cron expressions
 ///
 /// Testing Strategy:
 /// - Test OUR conversion logic (ConvertTimeToLocal), not NodaTime's AtLeniently() implementation
@@ -43,7 +43,7 @@ public class TimeZoneConversionTests
         // Arrange - March 9, 2025, 1:30am PST (before 2am spring forward to 3am)
         // At 2:00am PST, clocks jump to 3:00am PDT (2:00-2:59am doesn't exist)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 9, 30)); // 1:30am PST = 9:30am UTC
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -70,7 +70,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - FakeClock set to just before spring forward
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 9, 0)); // 1:00am PST
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -100,7 +100,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Exactly at the DST transition time
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 10, 0)); // 2:00am PST = 10:00am UTC (exact gap start)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -126,7 +126,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Time before the gap (1:30am exists)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 9, 30)); // 1:30am PST
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -154,7 +154,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Time after the gap (3:30am exists)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 11, 30)); // 3:30am PDT
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -191,7 +191,7 @@ public class TimeZoneConversionTests
         // Arrange - Nov 2, 2025, 1:30am PDT (before 2am fall back to 1am)
         // At 2:00am PDT, clocks fall back to 1:00am PST (1:00-1:59am occurs twice)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 8, 30)); // 1:30am PDT = 8:30am UTC
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -218,7 +218,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - FakeClock set to before fall back
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 8, 0)); // 1:00am PDT
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -247,7 +247,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Exactly at the DST transition time
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 9, 0)); // 2:00am PDT = 9:00am UTC (transition time)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -273,7 +273,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Time before the ambiguous period (12:30am exists uniquely)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 7, 30)); // 12:30am PDT
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -301,7 +301,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Time after the ambiguous period (2:30am PST exists uniquely)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 10, 30)); // 2:30am PST
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -337,7 +337,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Source is UTC, server is UTC (no conversion needed)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -363,7 +363,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Source is UTC, server is UTC (no conversion needed)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -389,7 +389,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Midnight UTC (edge case - may shift to previous day in some timezones)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -424,7 +424,7 @@ public class TimeZoneConversionTests
         // Arrange - User in Pacific (UTC-8 in winter), server in UTC
         // 2pm Pacific = 10pm UTC (14 + 8 = 22)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0)); // Winter date (no DST)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -454,7 +454,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Test that minutes are preserved across timezones
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -484,7 +484,7 @@ public class TimeZoneConversionTests
         // Arrange - Eastern (UTC-5) to Pacific (would be UTC-8 if server were Pacific)
         // Testing the conversion logic with different timezones
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -521,7 +521,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Midnight edge case
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -551,7 +551,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - 11:59pm edge case
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -579,7 +579,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Leap year (Feb 29, 2024)
         var fakeClock = new FakeClock(Instant.FromUtc(2024, 2, 29, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -609,7 +609,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Year boundary (Dec 31, 2024)
         var fakeClock = new FakeClock(Instant.FromUtc(2024, 12, 31, 23, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -639,7 +639,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Explicit test: 2:30pm should preserve :30 minutes
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -677,7 +677,7 @@ public class TimeZoneConversionTests
         // Arrange - "Every 3 weeks on Sunday at 2pm Pacific"
         // Unix cron doesn't support multi-week intervals
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -696,8 +696,8 @@ public class TimeZoneConversionTests
             "Multi-week intervals should return error for Unix cron");
 
         var error = (ParseResult<string>.Error)result;
-        Assert.That(error.Message, Does.Contain("multi-week").IgnoreCase,
-            "Error message should mention multi-week limitation");
+        Assert.That(error.Message, Does.Contain("every 3 weeks").And.Contain("cannot skip weeks"),
+            "Error message should name the interval and the limitation");
     }
 
     [Test]
@@ -705,7 +705,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - "Every 1 week on Sunday at 2pm Pacific" (valid)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -737,7 +737,7 @@ public class TimeZoneConversionTests
     {
         // Arrange - Verify ScheduleSpec properties are preserved even when validation fails
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -771,11 +771,11 @@ public class TimeZoneConversionTests
     #region No Time Specified Tests
 
     [Test]
-    public void Build_NoTimeSpecified_DefaultsToMidnight()
+    public void Build_NoTimeSpecified_DefaultsToMidnightOfTheUser()
     {
         // Arrange - Daily interval without specific time
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -788,7 +788,7 @@ public class TimeZoneConversionTests
         // Act
         var result = builder.Build(spec);
 
-        // Assert - Should default to midnight (00:00)
+        // Assert - Should default to midnight in the user's zone
         Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
         var cronExpression = ((ParseResult<string>.Success)result).Value;
 
@@ -797,15 +797,15 @@ public class TimeZoneConversionTests
         var hour = parts[1];
 
         Assert.That(minute, Is.EqualTo("0"), "Should default to 0 minutes");
-        Assert.That(hour, Is.EqualTo("0"), "Should default to 0 hours (midnight)");
+        Assert.That(hour, Is.EqualTo("8"), "Midnight Pacific is 8am UTC");
     }
 
     [Test]
-    public void Build_WeeklyNoTime_DefaultsToMidnight()
+    public void Build_WeeklyNoTime_DefaultsToMidnightOfTheUser()
     {
         // Arrange - Weekly interval without specific time
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -819,7 +819,7 @@ public class TimeZoneConversionTests
         // Act
         var result = builder.Build(spec);
 
-        // Assert - Should default to midnight
+        // Assert - Should default to midnight in the user's zone
         Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
         var cronExpression = ((ParseResult<string>.Success)result).Value;
 
@@ -828,7 +828,7 @@ public class TimeZoneConversionTests
         var hour = parts[1];
 
         Assert.That(minute, Is.EqualTo("0"), "Should default to 0 minutes");
-        Assert.That(hour, Is.EqualTo("0"), "Should default to 0 hours (midnight)");
+        Assert.That(hour, Is.EqualTo("8"), "Midnight Pacific is 8am UTC");
     }
 
     #endregion

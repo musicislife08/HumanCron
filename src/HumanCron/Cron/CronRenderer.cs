@@ -1,0 +1,123 @@
+using HumanCron.Cron.Days;
+using HumanCron.Models;
+using HumanCron.Utilities;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace HumanCron.Cron;
+
+/// <summary>
+/// Writes a schedule as the cron text of one scheduler, in the plainest form that means exactly the same
+/// </summary>
+internal static class CronRenderer
+{
+    public static ParseResult<string> Render(CronSchedule schedule, CronDialect dialect)
+    {
+        if (FindUnsupportedPart(schedule, dialect) is { } problem)
+        {
+            return new ParseResult<string>.Error(problem, ParseErrorReason.NotSupportedByTarget);
+        }
+
+        string?[] fields =
+        [
+            dialect.HasSeconds ? Field(schedule.Seconds, 0, 59) : null,
+            Field(schedule.Minutes, 0, 59),
+            Field(schedule.Hours, 0, 23),
+            DayOfMonth(schedule.Day, dialect),
+            Field(schedule.Months, 1, 12),
+            DayOfWeek(schedule.Day, dialect),
+            schedule.Year?.ToString("0000", CultureInfo.InvariantCulture)
+        ];
+
+        return new ParseResult<string>.Success(string.Join(' ', fields.Where(field => field is not null)));
+    }
+
+    /// <summary>
+    /// A message about the first part this scheduler cannot express, or null when it can express everything
+    /// </summary>
+    public static string? FindUnsupportedPart(CronSchedule schedule, CronDialect dialect)
+    {
+        if (!dialect.HasSeconds && schedule.Seconds.Values(0, 59) is not [0])
+        {
+            return $"{dialect.Name} cannot use seconds. It can only start a job on the full minute.";
+        }
+
+        if (!dialect.HasSpecialDays && SpecialDay(schedule.Day, dialect) is { } day)
+        {
+            return $"{dialect.Name} cannot run on {day}. It only knows dates, such as the 15th, and weekdays, such as every Friday.";
+        }
+
+        return !dialect.HasYear && schedule.Year is { } year
+            ? $"{dialect.Name} cannot run only in the year {year}, because it has no years. Without the year, this would run every year."
+            : null;
+    }
+
+    /// <summary>
+    /// The name of a day that needs L, W or #, or null when dates and weekdays are enough
+    /// </summary>
+    private static string? SpecialDay(DayRule rule, CronDialect dialect) => rule switch
+    {
+        LastDay { DaysBefore: 0 } => "the last day of the month",
+        LastDay last => $"the {PhraseText.Ordinal(last.DaysBefore + 1)} to last day of the month",
+        LastWeekday => "the last weekday of the month",
+        LastDayOfWeek last => $"the last {last.Day} of the month",
+        NearestWeekday nearest => $"the weekday nearest the {PhraseText.Ordinal(nearest.Day)}",
+        NthWeekday nth when !dialect.BothDayFieldsMatch => $"the {PhraseText.Ordinal(nth.Nth)} {nth.Day} of the month",
+        _ => null
+    };
+
+    private static string Field(CronField field, int min, int max)
+    {
+        var values = field.Values(min, max);
+        return field switch
+        {
+            AnyValue => "*",
+            _ when values.Count == 1 => $"{values[0]}",
+            Step { End: null, Interval: 1 } step when step.Start == min => "*",
+            Step { End: null } step when step.Start == min => $"*/{step.Interval}",
+            Step { End: { } end, Interval: > 1 } step => $"{step.Start}-{end}/{step.Interval}",
+            _ => CronFormatHelpers.CompactList(values)
+        };
+    }
+
+    private static string DayOfMonth(DayRule rule, CronDialect dialect) => rule switch
+    {
+        EveryDay => "*",
+        DaysOfMonth days => Field(days.Days, 1, 31),
+        LastDay { DaysBefore: 0 } => "L",
+        LastDay last => $"L-{last.DaysBefore}",
+        LastWeekday => "LW",
+        NearestWeekday nearest => $"{nearest.Day}W",
+        // The 2nd Monday is the Monday between the 8th and the 14th
+        NthWeekday nth when !dialect.HasSpecialDays => $"{nth.Nth * 7 - 6}-{Math.Min(nth.Nth * 7, 31)}",
+        DaysOfWeek or NthWeekday or LastDayOfWeek => Unused(dialect),
+        _ => throw new InvalidOperationException($"Unknown day rule: {rule.GetType().Name}")
+    };
+
+    private static string DayOfWeek(DayRule rule, CronDialect dialect) => rule switch
+    {
+        DaysOfWeek weekdays => WeekdayList(weekdays.Days, dialect),
+        NthWeekday nth => WeekdayNumber(nth.Day, dialect) + (dialect.HasSpecialDays ? $"#{nth.Nth}" : ""),
+        LastDayOfWeek last => $"{WeekdayNumber(last.Day, dialect)}L",
+        _ => Unused(dialect)
+    };
+
+    private static string Unused(CronDialect dialect) => dialect.UsesQuestionMark ? "?" : "*";
+
+    private static string WeekdayList(IReadOnlyList<DayOfWeek> days, CronDialect dialect)
+    {
+        var numbers = CronFormatHelpers.CompactList(days.Select(day => (int)day).Distinct().Order().ToList());
+        return dialect.Weekdays switch
+        {
+            WeekdayStyle.SundayIsZero => numbers,
+            WeekdayStyle.QuartzNames => string.Concat(numbers.Select(character =>
+                char.IsAsciiDigit(character) ? ((DayOfWeek)(character - '0')).ToString()[..3].ToUpperInvariant() : $"{character}")),
+            _ => throw new InvalidOperationException($"Unknown weekday style: {dialect.Weekdays}")
+        };
+    }
+
+    private static string WeekdayNumber(DayOfWeek day, CronDialect dialect) =>
+        $"{(int)day + (dialect.Weekdays == WeekdayStyle.QuartzNames ? 1 : 0)}";
+}

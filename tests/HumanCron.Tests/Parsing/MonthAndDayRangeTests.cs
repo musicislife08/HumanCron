@@ -1,7 +1,7 @@
 using HumanCron.Models;
 using HumanCron.Models.Internal;
 using HumanCron.Parsing;
-using HumanCron.Converters.Unix;
+using HumanCron.Tests.Converters;
 using NodaTime;
 using NodaTime.Testing;
 
@@ -15,7 +15,7 @@ namespace HumanCron.Tests.Parsing;
 public class MonthAndDayRangeTests
 {
     private NaturalLanguageParser _parser = null!;
-    private UnixCronBuilder _cronBuilder = null!;
+    private SpecTranslator _cronBuilder = null!;
 
     [SetUp]
     public void SetUp()
@@ -23,7 +23,7 @@ public class MonthAndDayRangeTests
         _parser = new NaturalLanguageParser();
         // Use FakeClock for deterministic testing - set to Jan 15, 2025 at 10:00 UTC
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0));
-        _cronBuilder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        _cronBuilder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
     }
 
     // ========================================
@@ -371,7 +371,7 @@ public class MonthAndDayRangeTests
     public void UnixCron_SingleMonth_ConvertsCorrectly(string natural, string expectedCron)
     {
         // Arrange
-        var parseResult = _parser.Parse(natural, new ScheduleParserOptions());
+        var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
@@ -389,7 +389,7 @@ public class MonthAndDayRangeTests
     public void UnixCron_MonthRange_ConvertsCorrectly(string natural, string expectedCron)
     {
         // Arrange
-        var parseResult = _parser.Parse(natural, new ScheduleParserOptions());
+        var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
@@ -407,7 +407,7 @@ public class MonthAndDayRangeTests
     public void UnixCron_MonthList_ConvertsCorrectly(string natural, string expectedCron)
     {
         // Arrange
-        var parseResult = _parser.Parse(natural, new ScheduleParserOptions());
+        var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
@@ -425,7 +425,7 @@ public class MonthAndDayRangeTests
     public void UnixCron_DayRange_ConvertsCorrectly(string natural, string expectedCron)
     {
         // Arrange
-        var parseResult = _parser.Parse(natural, new ScheduleParserOptions());
+        var parseResult = _parser.Parse(natural, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
@@ -442,7 +442,7 @@ public class MonthAndDayRangeTests
     public void UnixCron_MondayInJanuary_ConvertsCorrectly()
     {
         // Arrange
-        var parseResult = _parser.Parse("every monday in january", new ScheduleParserOptions());
+        var parseResult = _parser.Parse("every monday in january", new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
         Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
@@ -484,7 +484,7 @@ public class MonthAndDayRangeTests
         var input = "every month on 15 in january,april,july,october at 9am";
 
         // Act
-        var result = _parser.Parse(input, new ScheduleParserOptions());
+        var result = _parser.Parse(input, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
 
         // Assert
         Assert.That(result, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());

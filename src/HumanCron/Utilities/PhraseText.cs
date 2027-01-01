@@ -60,4 +60,34 @@ internal static class PhraseText
     /// </summary>
     public static string OrdinalList(IReadOnlyList<int> numbers) =>
         string.Join(numbers.Count == 2 ? " and " : ", ", numbers.Select(Ordinal));
+
+    /// <summary>
+    /// "5 hours and 30 minutes", without a sign
+    /// </summary>
+    public static string Duration(TimeSpan duration)
+    {
+        duration = duration.Duration();
+        var parts = new[] { Count((int)duration.TotalHours, "hour"), Count(duration.Minutes, "minute"), Count(duration.Seconds, "second") }
+            .OfType<string>().ToList();
+        return parts.Count == 3 ? $"{parts[0]}, {parts[1]} and {parts[2]}" : string.Join(" and ", parts);
+
+        static string? Count(int number, string unit) => number switch
+        {
+            0 => null,
+            1 => $"1 {unit}",
+            _ => $"{number} {unit}s"
+        };
+    }
+
+    /// <summary>
+    /// "the next day", "the day before", "2 days later", "2 days before"
+    /// </summary>
+    public static string OtherDay(int days) => days switch
+    {
+        1 => "the next day",
+        -1 => "the day before",
+        > 1 => $"{days} days later",
+        < -1 => $"{-days} days before",
+        0 => "the same day"
+    };
 }

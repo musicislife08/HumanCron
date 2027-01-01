@@ -1,10 +1,13 @@
-using HumanCron.Models.Internal;
-using System;
 using HumanCron.Abstractions;
-using HumanCron.Models;
-using HumanCron.Parsing;
+using HumanCron.Cron;
 using HumanCron.Formatting;
+using HumanCron.Models;
+using HumanCron.Models.Internal;
+using HumanCron.Parsing;
+using HumanCron.Validation;
 using NodaTime;
+using System;
+using System.Linq;
 
 namespace HumanCron.Converters.Unix;
 
@@ -14,7 +17,9 @@ namespace HumanCron.Converters.Unix;
 /// <remarks>
 /// Implements the core IHumanCronConverter interface using:
 /// - NaturalLanguageParser: text → ScheduleSpec
-/// - UnixCronBuilder: ScheduleSpec → Unix cron
+/// - CronScheduleCompiler: ScheduleSpec → exactly when it runs, or an error
+/// - CronZoneShifter: user's time zone → server's time zone
+/// - CronRenderer: schedule → Unix cron
 /// - UnixCronParser: Unix cron → ScheduleSpec
 /// - NaturalLanguageFormatter: ScheduleSpec → text
 /// </remarks>
@@ -25,8 +30,8 @@ public sealed class UnixCronConverter : IHumanCronConverter
 
     private readonly IScheduleParser _parser;
     private readonly IScheduleFormatter _formatter;
-    private readonly UnixCronBuilder _cronBuilder;
     private readonly UnixCronParser _cronParser;
+    private readonly IClock _clock;
     private readonly DateTimeZone _localTimeZone;
 
     /// <summary>
@@ -40,8 +45,8 @@ public sealed class UnixCronConverter : IHumanCronConverter
     {
         _parser = parser ?? throw new ArgumentNullException(nameof(parser));
         _formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _localTimeZone = localTimeZone ?? throw new ArgumentNullException(nameof(localTimeZone));
-        _cronBuilder = new UnixCronBuilder(clock, localTimeZone);
         _cronParser = new UnixCronParser();
     }
 
@@ -79,16 +84,13 @@ public sealed class UnixCronConverter : IHumanCronConverter
     /// </param>
     /// <returns>ParseResult containing Unix cron expression or error</returns>
     /// <remarks>
-    /// IMPORTANT: Unix cron does not store timezone metadata. Times are converted at creation time only.
+    /// Unix cron does not store a time zone, so the schedule is moved to the server's zone with today's time
+    /// difference. Monday 11pm in Phoenix is Tuesday 6am on a UTC server: "0 6 * * 2".
     ///
-    /// DST Handling:
-    /// - If userTimezone == server timezone: OS handles DST automatically ✅
-    /// - If userTimezone != server timezone: Uses current DST offset, will be incorrect after DST change ⚠️
-    /// - For DST-aware scheduling, use QuartzScheduleConverter instead
-    ///
-    /// Examples:
-    /// - Same timezone: ToCron("1d at 2pm") → "0 14 * * *" (2pm local time)
-    /// - Cross-timezone: ToCron("1d at 2pm", EST) on MST server → "0 12 * * *" (2pm EST = noon MST)
+    /// - When the move cannot be written as cron, the result is an error.
+    /// - When the time difference changes within a year, the result has a warning that says when and how the run
+    ///   time moves. Zones that always stay the same time apart give no warning.
+    /// - Quartz stores the zone with the schedule and needs no such move: see QuartzScheduleConverter.
     /// </remarks>
     public ParseResult<string> ToCron(string naturalLanguage, DateTimeZone? userTimezone)
     {
@@ -120,16 +122,50 @@ public sealed class UnixCronConverter : IHumanCronConverter
 
         var parsed = (ParseResult<ScheduleSpec>.Success)parseResult;
 
-        // Step 2: Build Unix cron from ScheduleSpec
-        var buildResult = _cronBuilder.Build(parsed.Value);
-        if (buildResult is ParseResult<string>.Error buildError)
+        // Step 2: Compile to exactly when it runs
+        var compileResult = CronScheduleCompiler.Compile(parsed.Value);
+        if (compileResult is ParseResult<CronSchedule>.Error compileError)
         {
-            return new ParseResult<string>.Error(
-                $"Failed to convert to cron: {buildError.Message}", buildError.Reason, buildError.Exception);
+            return new ParseResult<string>.Error(compileError.Message, compileError.Reason, compileError.Exception);
         }
 
-        var built = (ParseResult<string>.Success)buildResult;
-        return built with { Warnings = [.. parsed.Warnings, .. built.Warnings] };
+        var schedule = ((ParseResult<CronSchedule>.Success)compileResult).Value;
+        if (options.MinInterval is { } minInterval &&
+            MinIntervalFloor.FindViolation(TightestGapCalculator.Calculate(schedule), minInterval, naturalLanguage) is { } violation)
+        {
+            return new ParseResult<string>.Error(violation, ParseErrorReason.BelowMinInterval);
+        }
+
+        // Before the time zone, because another time of day does not help when Unix cron lacks the day
+        if (CronRenderer.FindUnsupportedPart(schedule, CronDialect.Unix) is { } unsupported)
+        {
+            return new ParseResult<string>.Error(unsupported, ParseErrorReason.NotSupportedByTarget);
+        }
+
+        // Step 3: Move to the server's zone and write it
+        var userTimeZone = parsed.Value.TimeZone;
+        var now = _clock.GetCurrentInstant();
+        var shiftResult = CronZoneShifter.Shift(schedule, userTimeZone, _localTimeZone, now);
+        if (shiftResult is ParseResult<CronSchedule>.Error shiftError)
+        {
+            return new ParseResult<string>.Error(shiftError.Message, shiftError.Reason, shiftError.Exception);
+        }
+
+        var shifted = ((ParseResult<CronSchedule>.Success)shiftResult).Value;
+        if (CronRenderer.Render(shifted, CronDialect.Unix) is not ParseResult<string>.Success rendered)
+        {
+            throw new InvalidOperationException("A supported schedule stays supported in another time zone.");
+        }
+
+        // Dates and times in warnings are the user's own, so they describe the schedule before the move.
+        ParseWarning?[] found =
+        [
+            .. parsed.Warnings,
+            SkippedDateDetector.Detect(schedule),
+            ClockChangeDetector.Detect(schedule, userTimeZone, _localTimeZone, now)
+        ];
+
+        return rendered with { Warnings = [.. found.OfType<ParseWarning>().Distinct()] };
     }
 
     /// <inheritdoc/>

@@ -59,6 +59,13 @@ internal sealed record CronSchedule(
     public IEnumerable<DateOnly> SampleDates() => FireDates(Year ?? FirstSampleYear, Year ?? LastSampleYear);
 
     /// <summary>
+    /// Whether it runs on every date of every year, however that is written: every day, or days 1 to 31
+    /// </summary>
+    public bool RunsEveryDay =>
+        Year is null &&
+        SampleDates().Count() == new DateOnly(LastSampleYear + 1, 1, 1).DayNumber - new DateOnly(FirstSampleYear, 1, 1).DayNumber;
+
+    /// <summary>
     /// The weekday nearest the 31st is the one rule schedulers treat differently in shorter months, so it is
     /// only the same as itself
     /// </summary>
