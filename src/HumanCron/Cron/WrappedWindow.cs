@@ -16,6 +16,9 @@ namespace HumanCron.Cron;
 /// </summary>
 internal static class WrappedWindow
 {
+    /// <summary>The month before January, also before the first year that .NET knows</summary>
+    private const int LengthOfDecember = 31;
+
     /// <param name="spec">The phrase</param>
     /// <param name="schedule">When it would run, or how it would run in each week or month if the interval skips some</param>
     /// <param name="scheduler">The name of the target at the start of a sentence</param>
@@ -110,9 +113,8 @@ internal static class WrappedWindow
         // A range can start in one of the months, or in the one before and end in it
         var lengths = from year in new[] { schedule.Year ?? 2027, schedule.Year ?? 2028 } // a common year and a leap year
             from month in schedule.Months.Values(1, 12)
-            from before in new[] { 0, 1 }
-            let first = new DateOnly(year, month, 1).AddMonths(-before)
-            select DateTime.DaysInMonth(first.Year, first.Month);
+            from length in new[] { DateTime.DaysInMonth(year, month), month == 1 ? LengthOfDecember : DateTime.DaysInMonth(year, month - 1) }
+            select length;
 
         // Without a 31st, the range starts on the 1st
         return lengths.Any(length => start > length || start + ((length - start) / step + 1) * step - length <= end);

@@ -72,6 +72,12 @@ internal sealed class QuartzScheduleBuilder
                 "Use a named time zone such as 'America/New_York'.");
         }
 
+        // Before everything else, because nothing that an error suggests would help
+        if (QuartzPlanner.FindUnusableYear(spec.Year, now) is { } year)
+        {
+            return RefuseYear(year);
+        }
+
         var largest = IntervalUnits.InLargestUnit(spec);
         var simplified = IntervalUnits.Simplify(spec);
         if (CompileRules.IsEven(simplified))
@@ -82,11 +88,6 @@ internal sealed class QuartzScheduleBuilder
         if ((CompileRules.FindContradiction(spec, target) ?? CompileRules.FindContradiction(largest, target)) is { } contradiction)
         {
             return Refuse(CronScheduleCompiler.Explain(contradiction, spec, target));
-        }
-
-        if (QuartzPlanner.FindUnusableYear(spec.Year, now) is { } year)
-        {
-            return RefuseYear(year);
         }
 
         if (QuartzPlanner.IsTooLong(largest))
@@ -114,11 +115,6 @@ internal sealed class QuartzScheduleBuilder
         }
 
         var schedule = compiled.Value.RunBy(CronDialect.Quartz);
-        if (QuartzPlanner.FindUnusableYear(schedule.Year, now) is { } year)
-        {
-            return RefuseYear(year);
-        }
-
         return schedule.Year is { } lastYear && FittingTimes.FindNext(schedule, now) is null
             ? RefuseYear(QuartzPlanner.DescribeRestOfYear(lastYear))
             : QuartzPlanner.PlanCron(schedule, spec.TimeZone);
