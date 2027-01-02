@@ -18,7 +18,7 @@
     <PackageVersion Include="NCrontab" Version="3.4.0" />
     <PackageVersion Include="NodaTime.Testing" Version="3.3.9" />
     <PackageVersion Include="NUnit" Version="5.1.0" />
-    <PackageVersion Include="NUnit.Analyzers" Version="4.16.0" />
+    <PackageVersion Include="NUnit.Analyzers" Version="4.17.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
