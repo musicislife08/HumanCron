@@ -6,13 +6,18 @@ on:
 
 jobs:
   build:
-    name: Build and test (${{ matrix.versions }} packages)
-    runs-on: ubuntu-latest
+    name: Build and test (${{ matrix.versions }} packages, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}-latest
     strategy:
       fail-fast: false
       matrix:
         # Lowest is what apps get by default. Latest finds new releases that break us. See Directory.Packages.props.
         versions: [ Lowest, Installed, Latest ]
+        os: [ ubuntu ]
+        include:
+          # Windows has other names for time zones, and its own rules for them
+          - versions: Installed
+            os: windows
     env:
       # MSBuild reads it as a property in every command
       TestVersions: ${{ matrix.versions }}
@@ -23,10 +28,10 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: |
           10.0.x
@@ -48,9 +53,9 @@ jobs:
       run: dotnet test --no-build --configuration Release --framework net11.0 --verbosity normal --logger "trx;LogFilePrefix=test-results-net11"
 
     - name: Publish test results
-      uses: dorny/test-reporter@v1
+      uses: dorny/test-reporter@v3
       if: always()
       with:
-        name: Test Results (${{ matrix.versions }} packages)
+        name: Test Results (${{ matrix.versions }} packages, ${{ matrix.os }})
         path: '**/test-results*.trx'
         reporter: dotnet-trx
