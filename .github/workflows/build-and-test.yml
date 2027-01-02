@@ -6,7 +6,16 @@ on:
 
 jobs:
   build:
+    name: Build and test (${{ matrix.versions }} packages)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Lowest is what apps get by default. Latest finds new releases that break us. See Directory.Packages.props.
+        versions: [ Lowest, Installed, Latest ]
+    env:
+      # MSBuild reads it as a property in every command
+      TestVersions: ${{ matrix.versions }}
     permissions:
       contents: read
       checks: write
@@ -42,6 +51,6 @@ jobs:
       uses: dorny/test-reporter@v1
       if: always()
       with:
-        name: Test Results
+        name: Test Results (${{ matrix.versions }} packages)
         path: '**/test-results*.trx'
         reporter: dotnet-trx
