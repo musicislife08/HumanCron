@@ -115,7 +115,8 @@ public class QuartzUnevenIntervalTests
     // The skipped midnight starts the week, the month or the year
     [TestCase("every 2 weeks on sunday,saturday", "Asia/Beirut", "2027-03-27T17:00Z", "2027-03-28 01:00", "2027-04-10 00:00", "2027-04-11 00:00")]
 #if NET11_0_OR_GREATER
-    // .NET 10 does not know that the clocks skipped this midnight. It misses many changes before 2027, but of those from
+    // .NET 10 does not know that the clocks skipped this midnight (https://github.com/dotnet/runtime/issues/114476, fixed
+    // only in .NET 11). It misses many changes before 2027, but of those from
     // 2027 to 2060 only Chile's in September 2037. No zone skips the midnight of a 1st in those years.
     [TestCase("every 5 months on the 1st and 20th", "America/Asuncion", "2017-09-30T17:00Z", "2017-10-01 01:00", "2017-10-20 00:00", "2018-03-01 00:00")]
 #endif
