@@ -85,4 +85,7 @@ Each test states its phrase and its answer in code. Add a case for a class of ph
 Tests marked `[ByHand]` go through every combination or calculate their answers. They take minutes and run only when asked for:
 `dotnet test --filter TestCategory=ByHand`. Use them after a large change, and write what they find down as a normal case.
 
+CI runs the tests on three sets of packages: the lowest versions that we require, the installed ones, and the latest of each major. Locally, use
+`dotnet test -p:TestVersions=Lowest` or `Latest`. `Directory.Packages.props` explains each limit.
+
 No Unix cron runs on .NET, so Unix text runs through Hangfire's parser, which reads this syntax the same way. The rules for Unix come from the crontab(5) manual.

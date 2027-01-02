@@ -23,7 +23,7 @@
     <PackageReference Include="HumanCron" VersionOverride="[$(Version)]" />
     <!-- Hangfire core library -->
     <PackageReference Include="Hangfire.Core" />
-    <!-- Hangfire.Core still depends on Newtonsoft.Json >= 11.0.1 which has GHSA-5crp-9r3c-p9vr; pin to 13.0.4+ until Hangfire bumps their minimum -->
+    <!-- Not used here. Keeps apps off the vulnerable versions that Hangfire.Core accepts, see Directory.Packages.props. -->
     <PackageReference Include="Newtonsoft.Json" />
     <!-- DI abstractions for extension registration -->
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />

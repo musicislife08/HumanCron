@@ -52,6 +52,19 @@ public class UnixMatrixTests
         Assert.That(result.Warnings, Is.Empty);
     }
 
+    /// <summary>
+    /// Winnipeg stopped changing its clocks in November 2026 and stays at UTC-5. NodaTime knows that since 3.3.5, and
+    /// older versions would run this an hour late in winter.
+    /// </summary>
+    [Test]
+    public void WinnipegUserOnUtcServer_HasOneTimeAllYear()
+    {
+        var result = UnixConverting.Accept("every day at 9am", "America/Winnipeg");
+
+        Assert.That(result.Value, Is.EqualTo("0 14 * * *"));
+        Assert.That(result.Warnings, Is.Empty);
+    }
+
     [Test]
     public void TextThatIsNotAPhrase_IsNotUnderstood([ValueSource(nameof(NotUnderstoodPhrases))] string phrase) =>
         UnixConverting.Refuse(phrase, reason: ParseErrorReason.NotUnderstood);
