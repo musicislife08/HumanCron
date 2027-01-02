@@ -1,10 +1,11 @@
 using HumanCron.Builders;
 using HumanCron.Hangfire.Extensions;
+using NodaTime;
 
 namespace HumanCron.Tests.Hangfire;
 
 /// <summary>
-/// What the extension methods write and refuse. <see cref="HangfireTimeZoneTests"/> checks what they save.
+/// What the extension methods write and refuse. <see cref="HangfireMethodTests"/> checks what they save.
 /// </summary>
 [TestFixture]
 public class HangfireExtensionsTests
@@ -52,4 +53,16 @@ public class HangfireExtensionsTests
     public void AddOrUpdate_TextHangfireCannotRun_Throws(string phrase, string reason) => Assert.That(
         () => RecurringJobExtensions.AddOrUpdate("job", phrase, () => SampleJob.Run()),
         Throws.ArgumentException.With.Message.Contains(reason).And.Property(nameof(ArgumentException.ParamName)).EqualTo("naturalLanguageSchedule"));
+
+    private static readonly DateTimeZone UnknownZone = DateTimeZone.ForOffset(Offset.FromHours(-7));
+
+    [Test]
+    public void AddOrUpdate_ZoneTheComputerDoesNotKnow_Throws() => Assert.That(
+        () => RecurringJobExtensions.AddOrUpdate("job", "every day", () => SampleJob.Run(), UnknownZone),
+        Throws.ArgumentException.With.Property(nameof(ArgumentException.ParamName)).EqualTo("userTimeZone"));
+
+    [Test]
+    public void AddOrUpdateHangfireJob_ZoneTheComputerDoesNotKnow_Throws() => Assert.That(
+        () => Schedule.Every(1).Day().InTimeZone(UnknownZone).AddOrUpdateHangfireJob("job", () => SampleJob.Run()),
+        Throws.InvalidOperationException.With.Message.StartsWith("This computer does not know the time zone"));
 }
