@@ -1,207 +1,147 @@
+using HumanCron.Abstractions;
+using HumanCron.Cron;
+using HumanCron.Models;
 using HumanCron.Models.Internal;
-using System;
-using HumanCron.Quartz.Helpers;
-using Quartz;
+using HumanCron.Parsing;
+using HumanCron.Utilities;
+using HumanCron.Validation;
 using NodaTime;
-using NaturalIntervalUnit = HumanCron.Models.Internal.IntervalUnit;
+using System;
+using System.Linq;
+using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
 
 namespace HumanCron.Quartz;
 
 /// <summary>
-/// Routes ScheduleSpec to appropriate Quartz schedule builder
-/// Uses CronScheduleBuilder for simple patterns, CalendarIntervalScheduleBuilder for complex patterns
+/// Chooses the first kind of Quartz schedule that runs exactly when a phrase says: cron, then a recurrence rule for
+/// uneven days, weeks, months and years, then a calendar interval for uneven seconds, minutes and hours. In relaxed mode,
+/// <see cref="QuartzRelaxer"/> chooses the closest one.
 /// </summary>
-internal sealed class QuartzScheduleBuilder : IQuartzScheduleBuilder
+internal sealed class QuartzScheduleBuilder
 {
     private readonly IClock _clock;
 
     /// <summary>
     /// Create a new QuartzScheduleBuilder (production use)
     /// </summary>
-    internal static QuartzScheduleBuilder Create()
-    {
-        return new QuartzScheduleBuilder(SystemClock.Instance);
-    }
+    internal static QuartzScheduleBuilder Create() => new(SystemClock.Instance);
 
-    /// <summary>
-    /// Internal constructor for dependency injection (tests only)
-    /// </summary>
+    /// <param name="clock">Decides the next time that fits, and which years have passed</param>
     internal QuartzScheduleBuilder(IClock clock)
     {
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
     }
-    public IScheduleBuilder Build(ScheduleSpec spec)
-    {
-        // Determine which Quartz scheduler to use based on pattern complexity
-        return RequiresCalendarInterval(spec) ? BuildCalendarInterval(spec) : BuildCronSchedule(spec);
-    }
 
     /// <summary>
-    /// Determines if pattern requires CalendarIntervalSchedule
-    /// CalendarInterval needed for: multi-week (2w+), months, years
-    /// UNLESS advanced features (L, W, #) are used - those require CronScheduleBuilder
+    /// The schedule that runs exactly when the specification says, with its start time, or an error when Quartz cannot run exactly this
     /// </summary>
-    private static bool RequiresCalendarInterval(ScheduleSpec spec)
+    public ParseResult<QuartzSchedulePlan> Build(ScheduleSpec spec) => CreateTranslator(new NaturalLanguageParser()).Translate(spec);
+
+    /// <summary>
+    /// The steps from a phrase to a schedule
+    /// </summary>
+    internal PhraseTranslator<QuartzSchedulePlan> CreateTranslator(IScheduleParser parser) =>
+        new(parser, CronDialect.Quartz, Build);
+
+    private ParseResult<QuartzSchedulePlan> Build(ScheduleSpec spec, TranslationMode mode, SuggestionTarget target, MinIntervalFloor? floor)
     {
-        // Advanced Quartz features (L, W, #) MUST use CronScheduleBuilder
-        if (HasAdvancedQuartzFeatures(spec))
+        var now = _clock.GetCurrentInstant().InZone(spec.TimeZone);
+        if (mode == TranslationMode.Relaxed)
         {
-            return false;
+            var relaxed = QuartzRelaxer.Relax(spec, now);
+            return CheckFloor(
+                relaxed.Plan with { Warnings = [.. relaxed.Adjustment.Warnings, .. relaxed.Plan.Warnings] }, floor, relaxed.Adjustment);
         }
 
-        return spec.Unit switch
+        var result = BuildExact(spec, now, target);
+        return result is ParseResult<QuartzSchedulePlan>.Success exact ? CheckFloor(exact, floor) : result;
+    }
+
+    private static ParseResult<QuartzSchedulePlan> CheckFloor(
+        ParseResult<QuartzSchedulePlan>.Success plan, MinIntervalFloor? floor, Adjustment? adjustment = null) =>
+        floor?.FindViolation(plan.Value.ShortestGap(), adjustment) is { } violation
+            ? new ParseResult<QuartzSchedulePlan>.Error(violation, ParseErrorReason.BelowMinInterval)
+            : plan;
+
+    private static ParseResult<QuartzSchedulePlan> BuildExact(ScheduleSpec spec, ZonedDateTime now, SuggestionTarget target)
+    {
+        if (!TimeZoneConverter.TryToTimeZoneInfo(spec.TimeZone, out _))
         {
-            NaturalIntervalUnit.Weeks when spec.Interval > 1 => true,  // 2w, 3w, 4w, etc.
-            NaturalIntervalUnit.Months => true,                         // All monthly intervals
-            NaturalIntervalUnit.Years => true,                          // All yearly intervals
-            _ => false                                                   // Everything else uses cron
-        };
-    }
-
-    /// <summary>
-    /// Check if spec uses advanced Quartz-specific features (L, W, #)
-    /// </summary>
-    private static bool HasAdvancedQuartzFeatures(ScheduleSpec spec)
-    {
-        return spec.IsLastDay ||
-               spec.IsLastDayOfWeek ||
-               spec.LastDayOffset.HasValue ||
-               spec.IsNearestWeekday ||
-               spec.NthOccurrence.HasValue;
-    }
-
-    /// <summary>
-    /// Build Quartz CronScheduleBuilder for simple patterns
-    /// Used for: seconds, minutes, hours, days, single-week intervals
-    /// </summary>
-    private static IScheduleBuilder BuildCronSchedule(ScheduleSpec spec)
-    {
-        var cronBuilder = new QuartzCronBuilder();
-        return cronBuilder.Build(spec);
-    }
-
-    /// <summary>
-    /// Build Quartz CalendarIntervalScheduleBuilder for complex patterns
-    /// Used for: multi-week (2w+), months, years
-    /// </summary>
-    private static IScheduleBuilder BuildCalendarInterval(ScheduleSpec spec)
-    {
-        var calendarBuilder = new QuartzCalendarIntervalBuilder();
-        return calendarBuilder.Build(spec);
-    }
-
-    /// <summary>
-    /// Calculate the appropriate start time for schedules with day-of-week or day-of-month constraints
-    /// </summary>
-    public DateTimeOffset? CalculateStartTime(ScheduleSpec spec, DateTimeOffset? referenceTime = null)
-    {
-        var refTime = referenceTime ?? _clock.GetCurrentInstant().ToDateTimeOffset();
-
-        // Only calculate start time for CalendarInterval schedules with constraints
-        if (!RequiresCalendarInterval(spec))
-        {
-            return null; // Cron schedules handle constraints natively
+            return Refuse(
+                $"Quartz cannot use the time zone '{spec.TimeZone.Id}' because this computer does not recognize it. " +
+                "Use a named time zone such as 'America/New_York'.");
         }
 
-        // Handle day-of-week constraint (e.g., "2w on sunday")
-        if (spec.DayOfWeek.HasValue)
+        // Before everything else, because nothing that an error suggests would help
+        if (QuartzPlanner.FindUnusableYear(spec.Year, now) is { } year)
         {
-            var timeZoneInfo = TimeZoneConverter.ToTimeZoneInfo(spec.TimeZone);
-            return CalculateNextDayOfWeek(refTime, spec.DayOfWeek.Value, spec.TimeOfDay, timeZoneInfo);
+            return RefuseYear(year);
         }
 
-        // Handle day-of-month constraint (e.g., "3M on 15")
-        if (!spec.DayOfMonth.HasValue) return null;
+        var largest = IntervalUnits.InLargestUnit(spec);
+        var simplified = IntervalUnits.Simplify(spec);
+        if (CompileRules.IsEven(simplified))
         {
-            var timeZoneInfo = TimeZoneConverter.ToTimeZoneInfo(spec.TimeZone);
-            return CalculateNextDayOfMonth(refTime, spec.DayOfMonth.Value, spec.TimeOfDay, timeZoneInfo);
+            return BuildCron(simplified, now, target);
         }
 
-        // No constraints, no special start time needed
+        if ((CompileRules.FindContradiction(spec, target) ?? CompileRules.FindContradiction(largest, target)) is { } contradiction)
+        {
+            return Refuse(CronScheduleCompiler.Explain(contradiction, spec, target));
+        }
+
+        if (QuartzPlanner.IsTooLong(largest))
+        {
+            return Refuse(QuartzPlanner.DescribeSingleRun(spec));
+        }
+
+        if (largest.Unit >= IntervalUnit.Days)
+        {
+            return BuildRecurrence(spec, largest, now, target);
+        }
+
+        return QuartzCalendarIntervalBuilder.FindProblem(spec) is { } problem
+            ? Refuse(CronScheduleCompiler.Explain(problem, spec, target))
+            : QuartzPlanner.PlanInterval(spec, now, spec.TimeZone);
     }
 
-    /// <summary>
-    /// Calculate the next occurrence of a specific day of week
-    /// </summary>
-    private static DateTimeOffset CalculateNextDayOfWeek(
-        DateTimeOffset referenceTime,
-        DayOfWeek targetDay,
-        TimeOnly? timeOfDay,
-        TimeZoneInfo timeZone)
+    private static ParseResult<QuartzSchedulePlan> BuildCron(ScheduleSpec spec, ZonedDateTime now, SuggestionTarget target)
     {
-        // Convert reference time to target timezone
-        var localTime = TimeZoneInfo.ConvertTime(referenceTime, timeZone);
-
-        // Calculate days until target day
-        var daysUntilTarget = ((int)targetDay - (int)localTime.DayOfWeek + 7) % 7;
-
-        switch (daysUntilTarget)
+        var compileResult = CronScheduleCompiler.Compile(spec, target);
+        if (compileResult is not ParseResult<CronSchedule>.Success compiled)
         {
-            // If we're already on the target day, check if we've passed the time
-            case 0 when timeOfDay.HasValue:
-            {
-                var todayAtTime = localTime.Date.Add(timeOfDay.Value.ToTimeSpan());
-                if (localTime.DateTime >= todayAtTime)
-                {
-                    // Already passed the time today, schedule for next week
-                    daysUntilTarget = 7;
-                }
-
-                break;
-            }
-            case 0:
-                // Already on target day and no time constraint, use next occurrence
-                daysUntilTarget = 7;
-                break;
+            var error = (ParseResult<CronSchedule>.Error)compileResult;
+            return new ParseResult<QuartzSchedulePlan>.Error(error.Message, error.Reason, error.Exception);
         }
 
-        // Calculate target date
-        var targetDate = localTime.Date.AddDays(daysUntilTarget);
-        var targetTime = timeOfDay?.ToTimeSpan() ?? TimeSpan.Zero;
-        var targetDateTime = targetDate.Add(targetTime);
-
-        // Return as DateTimeOffset in local timezone (with offset preserved)
-        var targetLocal = new DateTimeOffset(targetDateTime, timeZone.GetUtcOffset(targetDateTime));
-        return targetLocal;
+        var schedule = compiled.Value.RunBy(CronDialect.Quartz);
+        return schedule.Year is { } lastYear && FittingTimes.FindNext(schedule, now) is null
+            ? RefuseYear(QuartzPlanner.DescribeRestOfYear(lastYear))
+            : QuartzPlanner.PlanCron(schedule, spec.TimeZone);
     }
 
-    /// <summary>
-    /// Calculate the next occurrence of a specific day of month
-    /// </summary>
-    private static DateTimeOffset CalculateNextDayOfMonth(
-        DateTimeOffset referenceTime,
-        int targetDay,
-        TimeOnly? timeOfDay,
-        TimeZoneInfo timeZone)
+    private static ParseResult<QuartzSchedulePlan> BuildRecurrence(
+        ScheduleSpec spec, ScheduleSpec largest, ZonedDateTime now, SuggestionTarget target)
     {
-        // Convert reference time to target timezone
-        var localTime = TimeZoneInfo.ConvertTime(referenceTime, timeZone);
-
-        // Start with current month
-        var targetDate = new DateTime(localTime.Year, localTime.Month, 1);
-
-        // Ensure target day is valid for this month
-        var daysInMonth = DateTime.DaysInMonth(targetDate.Year, targetDate.Month);
-        var actualDay = Math.Min(targetDay, daysInMonth);
-        targetDate = targetDate.AddDays(actualDay - 1);
-
-        // If we've already passed this day/time in current month, move to next month
-        var targetTime = timeOfDay?.ToTimeSpan() ?? TimeSpan.Zero;
-        var targetDateTime = targetDate.Add(targetTime);
-
-        if (localTime.DateTime >= targetDateTime)
+        var recurrence = QuartzRecurrence.Create(largest);
+        if ((QuartzRecurrenceBuilder.FindProblem(spec, recurrence) ??
+             CompileRules.FindProblemInResult(spec, recurrence.Fitting, target)) is { } problem)
         {
-            // Move to next month
-            targetDate = targetDate.AddMonths(1);
-            targetDate = new DateTime(targetDate.Year, targetDate.Month, 1);
-            daysInMonth = DateTime.DaysInMonth(targetDate.Year, targetDate.Month);
-            actualDay = Math.Min(targetDay, daysInMonth);
-            targetDate = targetDate.AddDays(actualDay - 1);
-            targetDateTime = targetDate.Add(targetTime);
+            return Refuse(CronScheduleCompiler.Explain(problem, spec, target));
         }
 
-        // Return as DateTimeOffset in local timezone (with offset preserved)
-        var targetLocal = new DateTimeOffset(targetDateTime, timeZone.GetUtcOffset(targetDateTime));
-        return targetLocal;
+        if (recurrence.FindFirstRun(now) is not { } firstRun)
+        {
+            return spec.Year is { } year ? RefuseYear(QuartzPlanner.DescribeRestOfYear(year)) : Refuse(QuartzPlanner.DescribeSingleRun(spec));
+        }
+
+        return recurrence.RunsOnce(firstRun.Date)
+            ? Refuse(QuartzPlanner.DescribeSingleRun(spec))
+            : QuartzPlanner.PlanRecurrence(recurrence, firstRun, now, spec.TimeZone);
     }
+
+    private static ParseResult<QuartzSchedulePlan> RefuseYear(string reason) => Refuse($"{reason}, so this would never run.");
+
+    private static ParseResult<QuartzSchedulePlan> Refuse(string message) =>
+        new ParseResult<QuartzSchedulePlan>.Error(message, ParseErrorReason.NotSupportedByTarget);
 }

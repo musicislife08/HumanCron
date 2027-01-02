@@ -39,7 +39,7 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         if (parseResult is not ParseResult<Period>.Success success)
         {
             var error = (ParseResult<Period>.Error)parseResult;
-            return new ParseResult<TimeSpan>.Error(error.Message);
+            return new ParseResult<TimeSpan>.Error(error.Message, error.Reason);
         }
 
         var period = success.Value;
@@ -47,10 +47,18 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         {
             return new ParseResult<TimeSpan>.Error(
                 $"'{duration}' contains a calendar unit (months/years) with no fixed length. " +
-                "Use ToFutureTime/ToNaturalDuration for calendar-aware math against an anchor.");
+                "Use ToFutureTime/ToNaturalDuration for calendar-aware math against an anchor.", ParseErrorReason.NotSupportedByTarget);
         }
 
-        return new ParseResult<TimeSpan>.Success(period.ToDuration().ToTimeSpan());
+        try
+        {
+            return new ParseResult<TimeSpan>.Success(FixedDuration(period).ToTimeSpan()) { Warnings = success.Warnings };
+        }
+        catch (Exception ex) when (IsOutOfRange(ex))
+        {
+            return new ParseResult<TimeSpan>.Error(
+                $"'{duration}' is too long to represent", ParseErrorReason.NotSupportedByTarget, ex);
+        }
     }
 
     /// <inheritdoc/>
@@ -70,17 +78,26 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         if (parseResult is not ParseResult<Period>.Success success)
         {
             var error = (ParseResult<Period>.Error)parseResult;
-            return new ParseResult<DateTimeOffset>.Error(error.Message);
+            return new ParseResult<DateTimeOffset>.Error(error.Message, error.Reason);
         }
 
         var period = success.Value;
         var anchorValue = anchor ?? _clock.GetCurrentInstant().ToDateTimeOffset();
 
-        var result = timeZone is null
-            ? AddPeriodNaive(anchorValue, period)
-            : AddPeriodPrecise(anchorValue, period, timeZone);
+        try
+        {
+            var result = timeZone is null
+                ? AddPeriodNaive(anchorValue, period)
+                : AddPeriodPrecise(anchorValue, period, timeZone);
 
-        return new ParseResult<DateTimeOffset>.Success(result);
+            return new ParseResult<DateTimeOffset>.Success(result) { Warnings = success.Warnings };
+        }
+        catch (Exception ex) when (IsOutOfRange(ex))
+        {
+            return new ParseResult<DateTimeOffset>.Error(
+                $"'{duration}' from {anchorValue:yyyy-MM-dd} reaches past the supported dates (years 1 to 9999)",
+                ParseErrorReason.NotSupportedByTarget, ex);
+        }
     }
 
     /// <inheritdoc/>
@@ -91,12 +108,26 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
     {
         var anchorValue = anchor ?? _clock.GetCurrentInstant().ToDateTimeOffset();
 
-        var period = timeZone is null
-            ? PeriodBetweenNaive(anchorValue, target)
-            : PeriodBetweenPrecise(anchorValue, target, timeZone);
+        try
+        {
+            var period = timeZone is null
+                ? PeriodBetweenNaive(anchorValue, target)
+                : PeriodBetweenPrecise(anchorValue, target, timeZone);
 
-        return new ParseResult<string>.Success(DurationFormatter.Format(period));
+            return new ParseResult<string>.Success(DurationFormatter.Format(period));
+        }
+        catch (Exception ex) when (IsOutOfRange(ex))
+        {
+            return new ParseResult<string>.Error(
+                $"The time from {anchorValue:yyyy-MM-dd} to {target:yyyy-MM-dd} cannot be worked out, " +
+                "because one of the dates falls outside the supported years in this time zone",
+                ParseErrorReason.NotSupportedByTarget, ex);
+        }
     }
+
+    // NodaTime and DateTimeOffset report a value outside their range with any of these three
+    private static bool IsOutOfRange(Exception ex) =>
+        ex is OverflowException or ArgumentOutOfRangeException or InvalidOperationException;
 
     private static ParseResult<Period> ParsePeriod(string duration)
     {
@@ -105,7 +136,7 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
         if (duration.Length > MaxInputLength)
         {
             return new ParseResult<Period>.Error(
-                $"Duration input exceeds maximum length of {MaxInputLength} characters");
+                $"Duration input exceeds maximum length of {MaxInputLength} characters", ParseErrorReason.NotUnderstood);
         }
 
         return DurationParser.Parse(duration);
@@ -122,16 +153,13 @@ public sealed class HumanDurationConverter : IHumanDurationConverter
     private static Period CalendarOnly(Period period) =>
         new PeriodBuilder { Years = period.Years, Months = period.Months }.Build();
 
+    // Not Period.ToDuration(): it counts in 64-bit nanoseconds and overflows after about 106,000 days
     private static NodaTime.Duration FixedDuration(Period period) =>
-        new PeriodBuilder
-        {
-            Weeks = period.Weeks,
-            Days = period.Days,
-            Hours = period.Hours,
-            Minutes = period.Minutes,
-            Seconds = period.Seconds,
-            Milliseconds = period.Milliseconds
-        }.Build().ToDuration();
+        NodaTime.Duration.FromDays(checked(period.Weeks * 7 + period.Days))
+        + NodaTime.Duration.FromHours(period.Hours)
+        + NodaTime.Duration.FromMinutes(period.Minutes)
+        + NodaTime.Duration.FromSeconds(period.Seconds)
+        + NodaTime.Duration.FromMilliseconds(period.Milliseconds);
 
     private static DateTimeOffset AddPeriodNaive(DateTimeOffset anchor, Period period)
     {

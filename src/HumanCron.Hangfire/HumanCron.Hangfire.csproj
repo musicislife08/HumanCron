@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <PackageId>HumanCron.Hangfire</PackageId>
-    <Description>Hangfire integration for HumanCron with natural language job scheduling. Schedule recurring Hangfire jobs using intuitive syntax like "every 30 seconds", "every 15 minutes", or "every weekday at 9am". Provides extension methods for RecurringJob and a fluent API for type-safe job scheduling with CalendarIntervalSchedule support for complex scenarios. Built on top of HumanCron.NCrontab for 6-field cron expression support with seconds precision.</Description>
+    <Description>Adds Hangfire recurring jobs from plain language such as "every weekday at 9am" or "every month on last day at 2pm", or from a fluent builder. Also converts between text and Hangfire cron expressions. Supports seconds, the last day of the month, the nth or last weekday and the nearest weekday. Each job is saved with the time zone it runs in, so no times are converted. Must have the same version as the HumanCron package.</Description>
     <PackageIcon>logo-icon.png</PackageIcon>
   </PropertyGroup>
 
@@ -19,15 +19,14 @@
   <ItemGroup>
     <!-- Reference HumanCron for ParseResult types -->
     <ProjectReference Include="..\HumanCron\HumanCron.csproj" PrivateAssets="All" />
-    <!-- Reference HumanCron.NCrontab for NCrontab conversion -->
-    <ProjectReference Include="..\HumanCron.NCrontab\HumanCron.NCrontab.csproj" PrivateAssets="All" />
     <!-- Package references for consumers -->
     <PackageReference Include="HumanCron" VersionOverride="[$(Version)]" />
-    <PackageReference Include="HumanCron.NCrontab" VersionOverride="[$(Version)]" />
     <!-- Hangfire core library -->
     <PackageReference Include="Hangfire.Core" />
-    <!-- Hangfire.Core still depends on Newtonsoft.Json >= 11.0.1 which has GHSA-5crp-9r3c-p9vr; pin to 13.0.4+ until Hangfire bumps their minimum -->
+    <!-- Not used here. Keeps apps off the vulnerable versions that Hangfire.Core accepts, see Directory.Packages.props. -->
     <PackageReference Include="Newtonsoft.Json" />
+    <!-- DI abstractions for extension registration -->
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
 
 </Project>

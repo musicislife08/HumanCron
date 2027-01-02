@@ -13,16 +13,16 @@ namespace HumanCron.Builders;
 /// <example>
 /// <code>
 /// // Every 6 hours
-/// var schedule = Schedule.Every(6).Hours().Build(); // Returns "6h"
+/// var schedule = Schedule.Every(6).Hours().Build(); // Returns "every 6 hours"
 ///
 /// // Daily at 2pm
-/// var schedule = Schedule.Every(1).Day().At(14, 0).Build(); // Returns "1d at 2pm"
+/// var schedule = Schedule.Every(1).Day().AtHour(14).Build(); // Returns "every day at 2pm"
 ///
 /// // Weekly on Monday at 9am
-/// var schedule = Schedule.Every(1).Week().OnMonday().At(9, 0).Build(); // Returns "1w on monday at 9am"
+/// var schedule = Schedule.Every(1).Week().OnMonday().AtHour(9).Build(); // Returns "every monday at 9am"
 ///
 /// // Daily on weekdays at 9am
-/// var schedule = Schedule.Every(1).Day().OnWeekdays().At(9, 0).Build(); // Returns "1d on weekdays at 9am"
+/// var schedule = Schedule.Every(1).Day().OnWeekdays().AtHour(9).Build(); // Returns "every weekday at 9am"
 /// </code>
 /// </example>
 public sealed class ScheduleBuilder
@@ -34,12 +34,12 @@ public sealed class ScheduleBuilder
     private int? _dayOfMonth;
     private TimeOnly? _timeOfDay;
 
-    // Default timezone: system local timezone (via DateTimeZoneProviders.Tzdb.GetSystemDefault())
-    // Evaluated at instance creation time
-    // Can be overridden via InTimeZone() method
-    private DateTimeZone _timeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault();
-
     private ScheduleBuilder() { }
+
+    /// <summary>
+    /// The timezone the caller set, or null. Without one, each scheduler uses its own default.
+    /// </summary>
+    internal DateTimeZone? ExplicitTimeZone { get; private set; }
 
     /// <summary>
     /// Start building a schedule with specified interval
@@ -194,8 +194,8 @@ public sealed class ScheduleBuilder
     /// <exception cref="ArgumentOutOfRangeException">Thrown when day is not 1-31</exception>
     /// <example>
     /// <code>
-    /// Schedule.Every(1).Month().OnDayOfMonth(15).At(14, 0)  // 15th of every month at 2pm
-    /// Schedule.Every(1).Year().OnDayOfMonth(1).At(0, 0)     // January 1st at midnight
+    /// Schedule.Every(1).Month().OnDayOfMonth(15).AtHour(14)  // 15th of every month at 2pm
+    /// Schedule.Every(1).Year().OnDayOfMonth(1).AtHour(0)     // January 1st at midnight
     /// </code>
     /// </example>
     public ScheduleBuilder OnDayOfMonth(int day)
@@ -302,7 +302,7 @@ public sealed class ScheduleBuilder
     /// </example>
     public ScheduleBuilder InTimeZone(DateTimeZone timeZone)
     {
-        _timeZone = timeZone ?? throw new ArgumentNullException(nameof(timeZone));
+        ExplicitTimeZone = timeZone ?? throw new ArgumentNullException(nameof(timeZone));
         return this;
     }
 
@@ -311,16 +311,16 @@ public sealed class ScheduleBuilder
     /// </summary>
     public ScheduleBuilder InUtc()
     {
-        _timeZone = DateTimeZone.Utc;
+        ExplicitTimeZone = DateTimeZone.Utc;
         return this;
     }
 
     /// <summary>
-    /// Set timezone to local system timezone (default)
+    /// Set timezone to local system timezone. This is the default, except for Hangfire, which uses UTC.
     /// </summary>
     public ScheduleBuilder InLocalTime()
     {
-        _timeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault();
+        ExplicitTimeZone = DateTimeZoneProviders.Tzdb.GetSystemDefault();
         return this;
     }
 
@@ -331,28 +331,30 @@ public sealed class ScheduleBuilder
     /// <summary>
     /// Build the final natural language schedule string from the configured builder
     /// </summary>
-    /// <returns>Natural language schedule string (e.g., "1d at 2pm", "6h", "1w on monday at 9am")</returns>
+    /// <returns>Natural language schedule string (e.g., "every day at 2pm", "every 6 hours", "every monday at 9am")</returns>
     /// <example>
     /// <code>
-    /// var schedule = Schedule.Every(1).Day().At(14, 0).Build(); // Returns "1d at 2pm"
+    /// var schedule = Schedule.Every(1).Day().AtHour(14).Build(); // Returns "every day at 2pm"
     /// </code>
     /// </example>
     public string Build()
     {
-        var spec = new ScheduleSpec
-        {
-            Interval = _interval,
-            Unit = _unit,
-            DayOfWeek = _dayOfWeek,
-            DayPattern = _dayPattern,
-            DayOfMonth = _dayOfMonth,
-            TimeOfDay = _timeOfDay,
-            TimeZone = _timeZone
-        };
-
-        var formatter = new NaturalLanguageFormatter();
-        return formatter.Format(spec);
+        return NaturalLanguageFormatter.Format(ToSpec());
     }
+
+    /// <summary>
+    /// The configured schedule, in the local system timezone when the caller set none
+    /// </summary>
+    internal ScheduleSpec ToSpec() => new()
+    {
+        Interval = _interval,
+        Unit = _unit,
+        DayOfWeek = _dayOfWeek,
+        DayPattern = _dayPattern,
+        DayOfMonth = _dayOfMonth,
+        TimeOfDay = _timeOfDay,
+        TimeZone = ExplicitTimeZone ?? DateTimeZoneProviders.Tzdb.GetSystemDefault()
+    };
 }
 
 /// <summary>
@@ -368,7 +370,7 @@ public static class Schedule
     /// <example>
     /// <code>
     /// Schedule.Every(6).Hours().Build()
-    /// Schedule.Every(1).Day().At(14, 0).Build()
+    /// Schedule.Every(1).Day().AtHour(14).Build()
     /// </code>
     /// </example>
     public static ScheduleBuilder Every(int interval) => ScheduleBuilder.Every(interval);

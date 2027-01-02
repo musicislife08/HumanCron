@@ -1,26 +1,46 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Which versions the tests run on: Installed (the ones below and in HumanCron.Tests), Lowest (what we require) or
+         Latest (the newest of each major). Use it for the whole command: dotnet test -p:TestVersions=Lowest -->
+    <TestVersions Condition="'$(TestVersions)' == ''">Installed</TestVersions>
+    <CentralPackageFloatingVersionsEnabled Condition="'$(TestVersions)' == 'Latest'">true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
-  <!-- Shipped dependencies: these become the minimum versions our packages require of consumers.
-       Keep them low on purpose; raise one only for a vulnerability or an API we need. -->
+  <!-- Shipped dependencies. NuGet installs the lowest version that is allowed, unless the app asks for a newer one. The
+       upper limits are the next major of what our code relies on. Raise a limit after the tests pass on the new major. -->
   <ItemGroup>
-    <PackageVersion Include="Hangfire.Core" Version="1.8.25" />
+    <!-- The tests cannot check older versions, which keep the first job storage that they see -->
+    <PackageVersion Include="Hangfire.Core" Version="[1.8.21,2.0.0)" />
+    <!-- Quartz 4.0.0 needs this version. No upper limit, because there is a new major every year. -->
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.11" />
-    <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageVersion Include="NodaTime" Version="3.3.3" />
-    <PackageVersion Include="Quartz" Version="4.0.0" />
+    <!-- Not used by our code. Hangfire.Core accepts versions before 13.0.1, which have the vulnerability
+         GHSA-5crp-9r3c-p9vr. Remove this when Hangfire.Core requires 13.0.1 itself. -->
+    <PackageVersion Include="Newtonsoft.Json" Version="13.0.1" />
+    <!-- It contains the time zone rules, and apps get this version. So raise it when a newer one has other rules.
+         3.3.7 has those of tzdb 2026f, for example that Winnipeg no longer changes its clocks. -->
+    <PackageVersion Include="NodaTime" Version="[3.3.7,4.0.0)" />
+    <PackageVersion Include="Quartz" Version="[4.0.0,5.0.0)" />
   </ItemGroup>
-  <!-- Test-only dependencies: keep these current. HumanCron.Tests also overrides Quartz to the latest 4.x. -->
+  <!-- Test-only dependencies: keep these current. HumanCron.Tests also overrides the shipped ones with current versions. -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <PackageVersion Include="NodaTime.Testing" Version="3.3.7" />
-    <PackageVersion Include="NUnit" Version="5.0.0" />
-    <PackageVersion Include="NUnit.Analyzers" Version="4.16.0" />
+    <PackageVersion Include="NCrontab" Version="3.4.0" />
+    <PackageVersion Include="NodaTime.Testing" Version="3.3.9" />
+    <PackageVersion Include="NUnit" Version="5.1.0" />
+    <PackageVersion Include="NUnit.Analyzers" Version="4.17.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.4.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+  </ItemGroup>
+  <!-- These two also decide the versions of NodaTime and the DI abstractions -->
+  <ItemGroup Condition="'$(TestVersions)' == 'Lowest'">
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
+    <PackageVersion Update="NodaTime.Testing" Version="3.3.7" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TestVersions)' == 'Latest'">
+    <PackageVersion Update="Microsoft.Extensions.DependencyInjection" Version="11.*" />
+    <PackageVersion Update="NodaTime.Testing" Version="3.*" />
   </ItemGroup>
 </Project>

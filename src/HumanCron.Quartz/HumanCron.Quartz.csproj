@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <PackageId>HumanCron.Quartz</PackageId>
-    <Description>Quartz.NET integration for HumanCron with full Quartz cron specification compliance (6-7 field format). Convert natural language schedules like "every 2 weeks on sunday at 2pm" directly to Quartz IScheduleBuilder with automatic timezone handling and DST support. Supports complete Quartz cron syntax including all Unix features (lists, ranges, steps, named values) plus Quartz-specific features (L, W, #, year field). Includes bidirectional conversion (cron to natural language) with smart compaction. Requires Quartz.NET 4.x (Quartz 3 users: stay on HumanCron.Quartz 0.8.0) and an exact version match with the HumanCron core package.</Description>
+    <Description>Turns plain language such as "every 2 weeks on friday at 5pm" into Quartz.NET triggers, and explains triggers in plain language. Uses a cron trigger when cron is exact, and recurrence rules or calendar intervals for intervals that cron cannot count, such as every 45 minutes or every 2 weeks. Each trigger keeps the time zone of the user. Needs Quartz.NET 4.0 or later. For Quartz.NET 3, use HumanCron.Quartz 0.8.0. Must have the same version as the HumanCron package.</Description>
     <PackageIcon>logo-icon.png</PackageIcon>
   </PropertyGroup>
 

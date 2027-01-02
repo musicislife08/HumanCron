@@ -31,6 +31,7 @@ public static class ServiceCollectionExtensions
         /// This method automatically detects installed HumanCron extension packages:
         /// - Base: Registers Unix 5-part cron converter (industry standard)
         /// - HumanCron.Quartz: Auto-registers Quartz.NET converter (if package installed)
+        /// - HumanCron.Hangfire: Auto-registers Hangfire converter (if package installed)
         ///
         /// No additional configuration needed - just install the package and call AddHumanCron()
         /// </remarks>
@@ -54,7 +55,7 @@ public static class ServiceCollectionExtensions
         ///     public void ConvertSchedule()
         ///     {
         ///         // Natural language → Unix cron
-        ///         var result = _converter.ToCron("1d at 2pm");
+        ///         var result = _converter.ToCron("every day at 2pm");
         ///         if (result is ParseResult&lt;string&gt;.Success success)
         ///         {
         ///             Console.WriteLine(success.Value); // "0 14 * * *"
@@ -64,7 +65,7 @@ public static class ServiceCollectionExtensions
         ///         var reverse = _converter.ToNaturalLanguage("0 14 * * *");
         ///         if (reverse is ParseResult&lt;string&gt;.Success reverseSuccess)
         ///         {
-        ///             Console.WriteLine(reverseSuccess.Value); // "1d at 2pm"
+        ///             Console.WriteLine(reverseSuccess.Value); // "every day at 2pm"
         ///         }
         ///     }
         /// }
@@ -80,7 +81,6 @@ public static class ServiceCollectionExtensions
 
             // Register core services (internal dependencies)
             services.AddTransient<IScheduleParser, NaturalLanguageParser>();
-            services.AddTransient<IScheduleFormatter, NaturalLanguageFormatter>();
 
             // Register Unix cron converter using factory method (handles IClock and DateTimeZone dependencies)
             services.AddTransient<IHumanCronConverter>(_ => UnixCronConverter.Create());

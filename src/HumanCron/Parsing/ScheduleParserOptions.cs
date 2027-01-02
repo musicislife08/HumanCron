@@ -13,13 +13,14 @@ public sealed record ScheduleParserOptions
     /// Default: Local system timezone (via DateTimeZoneProviders.Tzdb.GetSystemDefault())
     /// Note: Default is evaluated at instance creation time
     ///
-    /// For Unix cron: Times are converted to this timezone for output
-    /// For Quartz: This timezone is applied via .InTimeZone() for DST-aware scheduling
+    /// For Unix cron and NCrontab: Times are converted from this timezone to the one of the server
+    /// For Quartz: The schedule is stored with this timezone and keeps its local time when clocks change
+    /// For Hangfire: Not used. Hangfire keeps the timezone with the job, so set RecurringJobOptions.TimeZone instead
     ///
     /// Examples:
-    /// - Local (default): "1d at 2pm" runs at 2pm in server's timezone
-    /// - User timezone: "1d at 2pm" runs at 2pm in user's timezone (converted to server time for Unix cron)
-    /// - UTC: "1d at 2pm" runs at 2pm UTC
+    /// - Local (default): "every day at 2pm" runs at 2pm in the timezone of this computer
+    /// - User timezone: "every day at 2pm" runs at 2pm in user's timezone (converted to server time for Unix cron)
+    /// - UTC: "every day at 2pm" runs at 2pm UTC
     ///
     /// Use IANA timezone IDs (e.g., "America/New_York", "Europe/London")
     /// Get timezone: DateTimeZoneProviders.Tzdb["America/New_York"]
@@ -28,7 +29,10 @@ public sealed record ScheduleParserOptions
 
     /// <summary>
     /// Optional floor on the tightest allowed gap between consecutive firings.
-    /// Null (default) = no floor, matching today's behavior.
+    /// Null (default) = no floor.
+    ///
+    /// The converters apply it to the schedule that will really run, not to the wording, in both modes. "every monday" passes
+    /// a floor of 7 days. The smallest gap counts, measured on the clock: "every day at hours 0,23" runs an hour apart.
     ///
     /// Inclusive boundary: a schedule is valid when its tightest gap is greater than or
     /// equal to MinInterval. Only schedules that fire strictly more often than this are
@@ -44,4 +48,13 @@ public sealed record ScheduleParserOptions
     /// </code>
     /// </summary>
     public TimeSpan? MinInterval { get; init; }
+
+    /// <summary>
+    /// What to do when the target cannot run exactly what the phrase says.
+    /// Default: <see cref="TranslationMode.Strict"/>.
+    ///
+    /// The fluent builder and the Hangfire AddOrUpdate text methods are always strict, because they
+    /// have no way to return a warning. Convert the phrase first to use relaxed mode there.
+    /// </summary>
+    public TranslationMode Mode { get; init; } = TranslationMode.Strict;
 }

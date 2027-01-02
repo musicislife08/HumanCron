@@ -2,6 +2,7 @@ using HumanCron.Models.Internal;
 using HumanCron.Models;
 using HumanCron.Parsing;
 using HumanCron.Quartz;
+using HumanCron.Quartz.Converters;
 using Quartz;
 using NodaTime;
 using NodaTime.Testing;
@@ -10,7 +11,7 @@ using IntervalUnit = HumanCron.Models.Internal.IntervalUnit;
 namespace HumanCron.Tests.Quartz;
 
 /// <summary>
-/// Tests round-trip conversion: Natural Language → ScheduleSpec → Quartz → ScheduleSpec
+/// Tests round-trip conversion: Natural Language → ScheduleSpec → Quartz → Natural Language → ScheduleSpec
 /// Verifies that conversions are lossless
 /// </summary>
 [TestFixture]
@@ -18,7 +19,7 @@ public class QuartzRoundTripTests
 {
     private NaturalLanguageParser _naturalParser = null!;
     private QuartzScheduleBuilder _quartzBuilder = null!;
-    private QuartzScheduleParser _quartzParser = null!;
+    private QuartzScheduleConverter _converter = null!;
 
     [SetUp]
     public void SetUp()
@@ -27,7 +28,7 @@ public class QuartzRoundTripTests
         // Use FakeClock for deterministic testing - set to Jan 15, 2025 at 10:00 UTC
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0));
         _quartzBuilder = new QuartzScheduleBuilder(fakeClock);
-        _quartzParser = new QuartzScheduleParser();
+        _converter = new QuartzScheduleConverter(_naturalParser, fakeClock, DateTimeZone.Utc);
     }
 
     [TestCase("every 30 seconds")]
@@ -44,14 +45,14 @@ public class QuartzRoundTripTests
         var originalSpec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Convert ScheduleSpec → Quartz schedule → Trigger
-        var scheduleBuilder = _quartzBuilder.Build(originalSpec);
+        var scheduleBuilder = _quartzBuilder.Accept(originalSpec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Reverse convert Trigger → ScheduleSpec
-        var reverseResult = _quartzParser.ParseTrigger(trigger);
+        var reverseResult = Reverse(trigger);
         Assert.That(reverseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var reversedSpec = ((ParseResult<ScheduleSpec>.Success)reverseResult).Value;
 
@@ -86,14 +87,14 @@ public class QuartzRoundTripTests
         var originalSpec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Convert ScheduleSpec → Quartz schedule → Trigger
-        var scheduleBuilder = _quartzBuilder.Build(originalSpec);
+        var scheduleBuilder = _quartzBuilder.Accept(originalSpec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Reverse convert Trigger → ScheduleSpec
-        var reverseResult = _quartzParser.ParseTrigger(trigger);
+        var reverseResult = Reverse(trigger);
         Assert.That(reverseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
         var reversedSpec = ((ParseResult<ScheduleSpec>.Success)reverseResult).Value;
 
@@ -116,46 +117,25 @@ public class QuartzRoundTripTests
         var originalSpec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
 
         // Convert ScheduleSpec → Quartz schedule → Trigger
-        var scheduleBuilder = _quartzBuilder.Build(originalSpec);
+        var scheduleBuilder = _quartzBuilder.Accept(originalSpec).Schedule;
         var trigger = TriggerBuilder.Create()
             .WithSchedule(scheduleBuilder)
             .StartNow()
             .Build();
 
         // Reverse convert Trigger → ScheduleSpec (should succeed even if semantically different)
-        var reverseResult = _quartzParser.ParseTrigger(trigger);
+        var reverseResult = Reverse(trigger);
         Assert.That(reverseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>(),
             $"Failed to reverse parse trigger for '{naturalLanguage}'");
     }
 
-    [Test]
-    public void RoundTrip_DirectCronExpression_ReconstructsScheduleSpec()
+    /// <summary>
+    /// Trigger → phrase → ScheduleSpec
+    /// </summary>
+    private ParseResult<ScheduleSpec> Reverse(ITrigger trigger)
     {
-        // Arrange - Start with a known cron expression
-        var cronExpression = "0 30 9 ? * MON-FRI";
-
-        // Act - Parse cron → ScheduleSpec
-        var parseResult = _quartzParser.ParseCronExpression(cronExpression);
-        Assert.That(parseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
-        var spec = ((ParseResult<ScheduleSpec>.Success)parseResult).Value;
-
-        // Convert ScheduleSpec → Quartz → back to cron
-        var scheduleBuilder = _quartzBuilder.Build(spec);
-        var trigger = TriggerBuilder.Create()
-            .WithSchedule(scheduleBuilder)
-            .StartNow()
-            .Build() as ICronTrigger;
-
-        Assert.That(trigger, Is.Not.Null);
-        Assert.That(trigger.CronExpressionString, Is.Not.Null);
-
-        // Parse the new cron expression
-        var reverseResult = _quartzParser.ParseCronExpression(trigger.CronExpressionString);
-        Assert.That(reverseResult, Is.TypeOf<ParseResult<ScheduleSpec>.Success>());
-        var reversedSpec = ((ParseResult<ScheduleSpec>.Success)reverseResult).Value;
-
-        // Assert: Should reconstruct same ScheduleSpec
-        Assert.That(reversedSpec.DayPattern, Is.EqualTo(spec.DayPattern));
-        Assert.That(reversedSpec.TimeOfDay, Is.EqualTo(spec.TimeOfDay));
+        var text = _converter.ToNaturalLanguage(trigger);
+        Assert.That(text, Is.TypeOf<ParseResult<string>.Success>(), $"{text}");
+        return _naturalParser.Parse(((ParseResult<string>.Success)text).Value, new ScheduleParserOptions { TimeZone = DateTimeZone.Utc });
     }
 }

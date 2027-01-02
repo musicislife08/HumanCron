@@ -1,6 +1,8 @@
 using HumanCron;
 using HumanCron.Abstractions;
 using HumanCron.Converters.Duration;
+using HumanCron.Hangfire;
+using HumanCron.Models;
 using HumanCron.NCrontab.Abstractions;
 using HumanCron.Quartz.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -89,6 +91,23 @@ public class ServiceCollectionExtensionsTests
         var converter = provider.GetService<INCrontabConverter>();
         Assert.That(converter, Is.Not.Null,
             "INCrontabConverter should be registered via auto-discovery of HumanCron.NCrontab");
+    }
+
+    /// <summary>
+    /// Verifies that AddHumanCron() auto-discovers and registers Hangfire extension
+    /// </summary>
+    [Test]
+    public void AddHumanCron_AutoDiscoversHangfireExtension()
+    {
+        var services = new ServiceCollection();
+
+        services.AddHumanCron();
+
+        var converter = services.BuildServiceProvider().GetService<IHangfireCronConverter>();
+        Assert.That(converter, Is.Not.Null, "IHangfireCronConverter should be registered via auto-discovery of HumanCron.Hangfire");
+        Assert.That(
+            converter!.ToHangfireCron("every month on last day at 2pm"),
+            Is.TypeOf<ParseResult<string>.Success>().With.Property("Value").EqualTo("0 14 L * *"));
     }
 
     /// <summary>

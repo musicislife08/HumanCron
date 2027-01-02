@@ -1,4 +1,3 @@
-using HumanCron.Formatting;
 using HumanCron.Models;
 using HumanCron.NCrontab.Abstractions;
 using HumanCron.NCrontab.Converters;
@@ -20,11 +19,10 @@ public class NCrontabConverterTests
     public void SetUp()
     {
         var parser = new NaturalLanguageParser();
-        var formatter = new NaturalLanguageFormatter();
         // Use FakeClock for deterministic testing - set to Jan 15, 2025 at 10:00 UTC
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 10, 0));
         // Server timezone = UTC for deterministic tests
-        _converter = new NCrontabConverter(parser, formatter, fakeClock, DateTimeZone.Utc);
+        _converter = new NCrontabConverter(parser, fakeClock, DateTimeZone.Utc);
     }
 
     // ========================================
@@ -123,13 +121,10 @@ public class NCrontabConverterTests
     }
 
     [Test]
-    public void ToNCrontab_MultiMonthInterval_ReturnsError()
+    public void ToNCrontab_MultiMonthInterval_IsAcceptedWhenItDividesTheYear()
     {
-        // Act
-        var result = _converter.ToNCrontab("every 2 months");
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
+        Assert.That((_converter.ToNCrontab("every 2 months", DateTimeZone.Utc) as ParseResult<string>.Success)?.Value, Is.EqualTo("0 0 0 1 */2 *"));
+        Assert.That(_converter.ToNCrontab("every 5 months", DateTimeZone.Utc), Is.TypeOf<ParseResult<string>.Error>());
     }
 
     [Test]
@@ -147,7 +142,7 @@ public class NCrontabConverterTests
     #region Day-of-Week Lists and Ranges
 
     [TestCase("every monday,wednesday,friday at 9am", "0 0 9 * * 1,3,5")]
-    [TestCase("every tuesday-thursday at 9am", "0 0 9 * * 2,3,4")]  // Range expanded to list
+    [TestCase("every tuesday-thursday at 9am", "0 0 9 * * 2-4")]  // Three or more days are a range
     [TestCase("every monday,wednesday,friday", "0 0 0 * * 1,3,5")]
     public void ToNCrontab_DayOfWeekListsAndRanges_ReturnsCorrectExpression(string natural, string expectedCron)
     {
@@ -164,7 +159,6 @@ public class NCrontabConverterTests
 
     // ========================================
     // ToNaturalLanguage() - NCrontab → Natural Language
-    // Tests the NCrontabParser.Parse() method indirectly
     // ========================================
 
     #region NCrontab to Natural Language
@@ -206,34 +200,40 @@ public class NCrontabConverterTests
     }
 
     [Test]
-    public void ToNaturalLanguage_Invalid5FieldCron_ReturnsError()
-    {
-        // Act - Try to parse 5-field Unix cron (missing seconds field)
-        var result = _converter.ToNaturalLanguage("*/15 * * * *");
+    public void ToNaturalLanguage_5FieldCron_HasNoSeconds() => Assert.That(
+        _converter.ToNaturalLanguage("*/15 * * * *"), Is.EqualTo(_converter.ToNaturalLanguage("0 */15 * * * *")));
 
-        // Assert - Should fail because NCrontab requires 6 fields
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
-        var error = (ParseResult<string>.Error)result;
-        Assert.That(error.Message, Does.Contain("must have 6 fields"));
+    // No phrase has words for single seconds, so the message says when it runs
+    [TestCase("59 * * * * *", "It runs at second 59 of every minute.")]
+    [TestCase("0,30 * * * * *", "every 30 seconds")]
+    public void ToNaturalLanguage_Seconds_AreNeverLeftOut(string cron, string text)
+    {
+        var result = _converter.ToNaturalLanguage(cron);
+
+        Assert.That(result is ParseResult<string>.Error error ? error.Message : ((ParseResult<string>.Success)result).Value, Does.Contain(text));
     }
 
-    [Test]
-    public void ToNaturalLanguage_Invalid7FieldCron_ReturnsError()
-    {
-        // Act - Try to parse 7-field Quartz cron (has year field)
-        var result = _converter.ToNaturalLanguage("0 0 14 * * ? 2025");
+    [TestCase("* * * *", 4)]
+    [TestCase("0 0 14 * * ? 2025", 7)] // Quartz cron with a year
+    public void ToNaturalLanguage_OtherFieldCounts_AreRefused(string cron, int fields) => Assert.That(
+        _converter.ToNaturalLanguage(cron),
+        Is.EqualTo(new ParseResult<string>.Error(
+            $"NCrontab expressions must have 6 fields, or 5 without seconds (got {fields}). Format: second minute hour day month dayOfWeek",
+            ParseErrorReason.NotUnderstood)));
 
-        // Assert - Should fail because NCrontab expects exactly 6 fields
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Error>());
-        var error = (ParseResult<string>.Error)result;
-        Assert.That(error.Message, Does.Contain("must have 6 fields"));
+    [Test]
+    public void ToNCrontab_AlwaysWritesTheSeconds()
+    {
+        var text = (ParseResult<string>.Success)_converter.ToNaturalLanguage("*/15 * * * *");
+
+        Assert.That(((ParseResult<string>.Success)_converter.ToNCrontab(text.Value)).Value, Is.EqualTo("0 */15 * * * *"));
     }
 
     #endregion
 
     #region Edge Cases - Malformed Expressions
 
-    [TestCase("* * * * *")]  // Wrong field count (5 instead of 6)
+    [TestCase("* * * *")]  // Wrong field count (4 instead of 6)
     [TestCase("* * * * * * *")]  // Wrong field count (7 instead of 6)
     [TestCase("")]  // Empty string
     [TestCase("     ")]  // Whitespace only
@@ -255,7 +255,8 @@ public class NCrontabConverterTests
     [TestCase("* * 25 * * *", "Hour")]  // Hour out of range (0-23)
     [TestCase("* * * 32 * *", "Day")]  // Day out of range (1-31)
     [TestCase("* * * * 13 *", "Month")]  // Month out of range (1-12)
-    [TestCase("* * * * * 8", "Day-of-week")]  // Day-of-week out of range (0-7)
+    [TestCase("* * * * * 7", "Day-of-week")]  // NCrontab only takes 0 for Sunday
+    [TestCase("* * * * * 8", "Day-of-week")]  // Day-of-week out of range (0-6)
     [TestCase("* * * 0 * *", "Day")]  // Day 0 invalid (days are 1-31)
     [TestCase("* * * * 0 *", "Month")]  // Month 0 invalid (months are 1-12)
     public void ToNaturalLanguage_InvalidValues_ReturnsError(string cronExpression, string expectedFieldName)
@@ -275,13 +276,11 @@ public class NCrontabConverterTests
 
     #region Edge Cases - Boundary Values
 
-    [TestCase("59 * * * * *", "every day")]  // Second boundary (complex pattern)
-    [TestCase("0 59 * * * *", "every day")]  // Minute boundary (complex pattern)
+    [TestCase("0 59 * * * *", "every hour at minutes 59")]  // Minute boundary
     [TestCase("0 0 23 * * *", "every day at 11pm")]  // Hour boundary (max)
-    [TestCase("0 0 0 31 * *", "every day on the 31st at 12am")]  // Day boundary (max)
-    [TestCase("0 0 0 1 12 *", "every day on the 1st at 12am in december")]  // Month boundary (max)
+    [TestCase("0 0 0 31 * *", "every month on the 31st at 12am")]  // Day boundary (max)
+    [TestCase("0 0 0 1 12 *", "every year on december 1st at 12am")]  // Month boundary (max)
     [TestCase("0 0 0 * * 0", "every sunday at 12am")]  // Day-of-week boundary (0 = Sunday)
-    [TestCase("0 0 0 * * 7", "every sunday at 12am")]  // Day-of-week boundary (7 = Sunday)
     [TestCase("0 0 0 * * 6", "every saturday at 12am")]  // Day-of-week boundary (max valid)
     public void ToNaturalLanguage_BoundaryValues_HandlesCorrectly(string cronExpression, string expectedNatural)
     {
@@ -296,53 +295,30 @@ public class NCrontabConverterTests
             $"Incorrect natural language for boundary value: '{cronExpression}'");
     }
 
-    [Test]
-    public void ToNCrontab_LargestValidInterval_Seconds()
+    // Cron counts again in every minute, hour and day, so only intervals that divide them are exact
+    [TestCase("every 30 seconds", "*/30 * * * * *", "every 59 seconds")]
+    [TestCase("every 30 minutes", "0 */30 * * * *", "every 59 minutes")]
+    [TestCase("every 12 hours", "0 0 */12 * * *", "every 23 hours")]
+    public void ToNCrontab_LargestValidInterval(string largest, string expectedCron, string uneven)
     {
-        // Act - Every 59 seconds (largest valid interval)
-        var result = _converter.ToNCrontab("every 59 seconds");
+        Assert.That((_converter.ToNCrontab(largest, DateTimeZone.Utc) as ParseResult<string>.Success)?.Value, Is.EqualTo(expectedCron));
 
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
-        var success = (ParseResult<string>.Success)result;
-        Assert.That(success.Value, Is.EqualTo("*/59 * * * * *"));
-    }
-
-    [Test]
-    public void ToNCrontab_LargestValidInterval_Minutes()
-    {
-        // Act - Every 59 minutes (largest valid interval)
-        var result = _converter.ToNCrontab("every 59 minutes");
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
-        var success = (ParseResult<string>.Success)result;
-        Assert.That(success.Value, Is.EqualTo("0 */59 * * * *"));
-    }
-
-    [Test]
-    public void ToNCrontab_LargestValidInterval_Hours()
-    {
-        // Act - Every 23 hours (largest valid interval)
-        var result = _converter.ToNCrontab("every 23 hours");
-
-        // Assert
-        Assert.That(result, Is.TypeOf<ParseResult<string>.Success>());
-        var success = (ParseResult<string>.Success)result;
-        Assert.That(success.Value, Is.EqualTo("0 0 */23 * * *"));
+        var error = _converter.ToNCrontab(uneven, DateTimeZone.Utc) as ParseResult<string>.Error;
+        Assert.That(error?.Reason, Is.EqualTo(ParseErrorReason.NotSupportedByTarget));
+        Assert.That(error?.Message, Does.StartWith($"NCrontab cannot run something {uneven}, because it starts counting again each"));
     }
 
     #endregion
 
     #region Edge Cases - Range and List Combinations
 
-    [TestCase("0-59 * * * * *", "every day")]  // Full second range - complex pattern defaults to daily
-    [TestCase("0 0-59 * * * *", "every day between minutes 0 and 59")]  // Full minute range
+    [TestCase("0-59 * * * * *", "every second")]  // Full second range
+    [TestCase("0 0-59 * * * *", "every minute")]  // Full minute range
     [TestCase("0 0 0-23 * * *", "every day between hours 12am and 11pm")]  // Full hour range
     [TestCase("0 0 0 * * 0-6", "every sunday-saturday at 12am")]  // Full day-of-week range
-    [TestCase("0 0 9 * * 1,2,3,4,5", "every monday,tuesday,wednesday,thursday,friday at 9am")]  // All weekdays as list
-    [TestCase("0,30 * * * * *", "every day")]  // Multiple seconds (complex pattern defaults to daily)
-    [TestCase("0 0,30 * * * *", "every day at minutes 0,30")]  // Multiple minutes
+    [TestCase("0 0 9 * * 1,2,3,4,5", "every weekday at 9am")]  // All weekdays as list
+    [TestCase("*/30 * * * * *", "every 30 seconds")]  // Seconds in even steps
+    [TestCase("0 0,30 * * * *", "every hour at minutes 0,30")]  // Multiple minutes
     public void ToNaturalLanguage_RangeAndListCombinations_ParsesCorrectly(string cronExpression, string expectedNatural)
     {
         // Act
@@ -371,7 +347,6 @@ public class NCrontabConverterTests
         var clockBeforeDST = new FakeClock(beforeDST);
         var converterBeforeDST = new NCrontabConverter(
             new NaturalLanguageParser(),
-            new NaturalLanguageFormatter(),
             clockBeforeDST,
             DateTimeZone.Utc);
 
@@ -398,7 +373,6 @@ public class NCrontabConverterTests
         var clockBeforeDST = new FakeClock(beforeDST);
         var converterBeforeDST = new NCrontabConverter(
             new NaturalLanguageParser(),
-            new NaturalLanguageFormatter(),
             clockBeforeDST,
             DateTimeZone.Utc);
 

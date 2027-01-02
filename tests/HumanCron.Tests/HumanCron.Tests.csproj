@@ -7,11 +7,14 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The sweeps use all processors, which wait for each other with the default garbage collector -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="NCrontab" />
     <PackageReference Include="NodaTime.Testing" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit.Analyzers">
@@ -19,8 +22,20 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="NUnit3TestAdapter" />
-    <!-- Run against the latest 4.x while HumanCron.Quartz builds against its published minimum -->
-    <PackageReference Include="Quartz" VersionOverride="4.10.1" />
+  </ItemGroup>
+
+  <!-- Newer versions of what our packages require. With TestVersions=Lowest there are none, so the tests get what apps get. -->
+  <ItemGroup Condition="'$(TestVersions)' == 'Installed'">
+    <PackageReference Include="Hangfire.Core" VersionOverride="1.8.25" />
+    <PackageReference Include="Newtonsoft.Json" VersionOverride="13.0.4" />
+    <PackageReference Include="NodaTime" VersionOverride="3.3.9" />
+    <PackageReference Include="Quartz" VersionOverride="4.11.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TestVersions)' == 'Latest'">
+    <PackageReference Include="Hangfire.Core" VersionOverride="1.*" />
+    <PackageReference Include="Newtonsoft.Json" VersionOverride="13.*" />
+    <PackageReference Include="NodaTime" VersionOverride="3.*" />
+    <PackageReference Include="Quartz" VersionOverride="4.*" />
   </ItemGroup>
 
   <ItemGroup>

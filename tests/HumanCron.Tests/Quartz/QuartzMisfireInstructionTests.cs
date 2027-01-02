@@ -9,7 +9,7 @@ namespace HumanCron.Tests.Quartz;
 /// <summary>
 /// Tests for Quartz misfire instruction support.
 /// Recurring schedules accept <see cref="CronTriggerMisfireInstruction"/> and apply it to whichever
-/// trigger family (cron or calendar-interval) the parse produces. One-time triggers take
+/// trigger family (cron, recurrence or calendar-interval) the parse produces. One-time triggers take
 /// <see cref="SimpleTriggerMisfireInstruction"/> directly because that family is fixed.
 /// </summary>
 [TestFixture]
@@ -63,32 +63,42 @@ public class QuartzMisfireInstructionTests
 
     #endregion
 
-    #region ToQuartzSchedule - calendar-interval family
+    #region ToQuartzSchedule - recurrence and calendar-interval families
 
     [Test]
-    public void ToQuartzSchedule_CalendarInterval_DefaultMisfire_UsesSmartPolicy()
+    public void ToQuartzSchedule_Recurrence_DefaultMisfire_UsesSmartPolicy()
     {
         var trigger = BuildTrigger(SuccessSchedule(_converter.ToQuartzSchedule("every 2 weeks")));
 
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        Assert.That(((ICalendarIntervalTrigger)trigger).MisfireInstruction,
-            Is.EqualTo(CalendarIntervalTriggerMisfireInstruction.SmartPolicy));
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        Assert.That(((IRecurrenceTrigger)trigger).MisfireInstruction, Is.EqualTo(RecurrenceTriggerMisfireInstruction.SmartPolicy));
     }
 
-    [TestCase("every 3 months", CronTriggerMisfireInstruction.DoNothing, CalendarIntervalTriggerMisfireInstruction.DoNothing)]
-    [TestCase("every year", CronTriggerMisfireInstruction.IgnoreMisfires, CalendarIntervalTriggerMisfireInstruction.IgnoreMisfires)]
-    [TestCase("every 2 weeks on sunday", CronTriggerMisfireInstruction.FireAndProceed, CalendarIntervalTriggerMisfireInstruction.FireAndProceed)]
-    [TestCase("every 2 weeks on sunday at 2pm", CronTriggerMisfireInstruction.DoNothing, CalendarIntervalTriggerMisfireInstruction.DoNothing)]
-    public void ToQuartzSchedule_CalendarInterval_MapsCronInstructionToCalendarFamily(
+    [TestCase("every 5 months", CronTriggerMisfireInstruction.DoNothing, RecurrenceTriggerMisfireInstruction.DoNothing)]
+    [TestCase("every 2 years", CronTriggerMisfireInstruction.IgnoreMisfires, RecurrenceTriggerMisfireInstruction.IgnoreMisfires)]
+    [TestCase("every 2 weeks on sunday", CronTriggerMisfireInstruction.FireAndProceed, RecurrenceTriggerMisfireInstruction.FireAndProceed)]
+    [TestCase("every 2 weeks on sunday at 2pm", CronTriggerMisfireInstruction.DoNothing, RecurrenceTriggerMisfireInstruction.DoNothing)]
+    public void ToQuartzSchedule_Recurrence_MapsCronInstructionToItsFamily(
         string natural,
         CronTriggerMisfireInstruction given,
-        CalendarIntervalTriggerMisfireInstruction expected)
+        RecurrenceTriggerMisfireInstruction expected)
     {
         var trigger = BuildTrigger(SuccessSchedule(_converter.ToQuartzSchedule(natural, given)));
 
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        Assert.That(((IRecurrenceTrigger)trigger).MisfireInstruction, Is.EqualTo(expected));
+        Assert.That(trigger.GetFireTimeAfter(DateTimeOffset.UtcNow), Is.Not.Null);
+    }
+
+    [TestCase(CronTriggerMisfireInstruction.DoNothing, CalendarIntervalTriggerMisfireInstruction.DoNothing)]
+    [TestCase(CronTriggerMisfireInstruction.IgnoreMisfires, CalendarIntervalTriggerMisfireInstruction.IgnoreMisfires)]
+    public void ToQuartzSchedule_CalendarInterval_MapsCronInstructionToItsFamily(
+        CronTriggerMisfireInstruction given, CalendarIntervalTriggerMisfireInstruction expected)
+    {
+        var trigger = BuildTrigger(SuccessSchedule(_converter.ToQuartzSchedule("every 45 minutes", given)));
+
         Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
         Assert.That(((ICalendarIntervalTrigger)trigger).MisfireInstruction, Is.EqualTo(expected));
-        Assert.That(trigger.GetFireTimeAfter(DateTimeOffset.UtcNow), Is.Not.Null);
     }
 
     #endregion
@@ -105,13 +115,13 @@ public class QuartzMisfireInstructionTests
     }
 
     [Test]
-    public void CreateTriggerBuilder_CalendarInterval_DefaultMisfire_UsesSmartPolicy()
+    public void CreateTriggerBuilder_Recurrence_DefaultMisfire_UsesSmartPolicy()
     {
         var trigger = SuccessTrigger(_converter.CreateTriggerBuilder("every 2 weeks on monday"));
 
-        Assert.That(trigger, Is.InstanceOf<ICalendarIntervalTrigger>());
-        Assert.That(((ICalendarIntervalTrigger)trigger).MisfireInstruction,
-            Is.EqualTo(CalendarIntervalTriggerMisfireInstruction.SmartPolicy));
+        Assert.That(trigger, Is.InstanceOf<IRecurrenceTrigger>());
+        Assert.That(((IRecurrenceTrigger)trigger).MisfireInstruction,
+            Is.EqualTo(RecurrenceTriggerMisfireInstruction.SmartPolicy));
     }
 
     [TestCase("every hour", CronTriggerMisfireInstruction.DoNothing)]

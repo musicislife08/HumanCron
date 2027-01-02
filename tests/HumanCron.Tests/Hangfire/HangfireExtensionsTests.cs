@@ -1,170 +1,68 @@
 using HumanCron.Builders;
 using HumanCron.Hangfire.Extensions;
-using Hangfire;
+using NodaTime;
 
 namespace HumanCron.Tests.Hangfire;
 
 /// <summary>
-/// Tests for Hangfire extension methods
-/// These tests verify the new Hangfire-specific methods work correctly
+/// What the extension methods write and refuse. <see cref="HangfireMethodTests"/> checks what they save.
 /// </summary>
 [TestFixture]
 public class HangfireExtensionsTests
 {
-    // ========================================
-    // ScheduleBuilder.ToNCrontabExpression() Tests
-    // Tests the new extension method that converts ScheduleBuilder to NCrontab
-    // ========================================
+    private static IEnumerable<TestCaseData> Schedules()
+    {
+        yield return Row(Schedule.Every(30).Seconds(), "*/30 * * * * *");
+        yield return Row(Schedule.Every(15).Minutes(), "*/15 * * * *");
+        yield return Row(Schedule.Every(6).Hours(), "0 */6 * * *");
+        yield return Row(Schedule.Every(1).Day().At(new TimeOnly(14, 0)), "0 14 * * *");
+        yield return Row(Schedule.Every(1).Day().At(new TimeOnly(14, 0, 30)), "30 0 14 * * *");
+        yield return Row(Schedule.Every(1).Week(), "0 0 * * 0");
+        yield return Row(Schedule.Every(1).Week().On(DayOfWeek.Monday), "0 0 * * 1");
+        yield return Row(Schedule.Every(1).Day().OnWeekdays(), "0 0 * * 1-5");
+        yield return Row(Schedule.Every(1).Day().At(new TimeOnly(9, 0)).OnWeekdays(), "0 9 * * 1-5");
+        yield return Row(Schedule.Every(3).Months().OnDayOfMonth(15).At(new TimeOnly(9, 0)), "0 9 15 */3 *");
+
+        static TestCaseData Row(ScheduleBuilder builder, string cron) => new TestCaseData(builder, cron).SetArgDisplayNames(builder.Build(), cron);
+    }
+
+    [TestCaseSource(nameof(Schedules))]
+    public void ToHangfireCronExpression_IsExact(ScheduleBuilder builder, string cron) =>
+        Assert.That(builder.ToHangfireCronExpression(), Is.EqualTo(cron));
 
     [Test]
-    public void ToNCrontabExpression_SecondsInterval_ReturnsCorrectExpression()
+    public void ToHangfireCronExpression_ScheduleHangfireCannotRun_Throws()
     {
-        // Act
-        var result = Schedule.Every(30).Seconds().ToNCrontabExpression();
-
-        // Assert
-        Assert.That(result, Is.EqualTo("*/30 * * * * *"));
+        Assert.That(
+            () => Schedule.Every(45).Minutes().ToHangfireCronExpression(),
+            Throws.InvalidOperationException.With.Message.StartsWith(
+                "Failed to convert schedule to Hangfire cron: Hangfire cannot run something every 45 minutes, because it starts counting again each hour."));
+        Assert.That(
+            () => Schedule.Every(1).Day().OnDayOfMonth(15).OnMonday().ToHangfireCronExpression(),
+            Throws.InvalidOperationException.With.Message.Contains("both say which day to run"));
     }
 
     [Test]
-    public void ToNCrontabExpression_MinutesInterval_ReturnsCorrectExpression()
-    {
-        // Act
-        var result = Schedule.Every(15).Minutes().ToNCrontabExpression();
+    public void AddOrUpdateHangfireJob_ScheduleHangfireCannotRun_Throws() => Assert.That(
+        () => Schedule.Every(2).Weeks().AddOrUpdateHangfireJob("job", () => SampleJob.Run()),
+        Throws.InvalidOperationException.With.Message.Contains("Hangfire cannot run something every 2 weeks"));
 
-        // Assert
-        Assert.That(result, Is.EqualTo("0 */15 * * * *"));
-    }
+    [TestCase("every blursday", "blursday")]
+    [TestCase("every 45 minutes", "Hangfire cannot run something every 45 minutes")]
+    [TestCase("", "cannot be empty")]
+    public void AddOrUpdate_TextHangfireCannotRun_Throws(string phrase, string reason) => Assert.That(
+        () => RecurringJobExtensions.AddOrUpdate("job", phrase, () => SampleJob.Run()),
+        Throws.ArgumentException.With.Message.Contains(reason).And.Property(nameof(ArgumentException.ParamName)).EqualTo("naturalLanguageSchedule"));
 
-    [Test]
-    public void ToNCrontabExpression_HoursInterval_ReturnsCorrectExpression()
-    {
-        // Act
-        var result = Schedule.Every(6).Hours().ToNCrontabExpression();
-
-        // Assert
-        Assert.That(result, Is.EqualTo("0 0 */6 * * *"));
-    }
+    private static readonly DateTimeZone UnknownZone = DateTimeZone.ForOffset(Offset.FromHours(-7));
 
     [Test]
-    public void ToNCrontabExpression_DailyWithTime_ReturnsCorrectExpression()
-    {
-        // Act
-        var result = Schedule.Every(1).Day()
-            .At(new TimeOnly(14, 0))
-            .ToNCrontabExpression();
-
-        // Assert
-        Assert.That(result, Is.EqualTo("0 0 14 * * *"));
-    }
+    public void AddOrUpdate_ZoneTheComputerDoesNotKnow_Throws() => Assert.That(
+        () => RecurringJobExtensions.AddOrUpdate("job", "every day", () => SampleJob.Run(), UnknownZone),
+        Throws.ArgumentException.With.Property(nameof(ArgumentException.ParamName)).EqualTo("userTimeZone"));
 
     [Test]
-    public void ToNCrontabExpression_WeeklyMonday_ReturnsCorrectExpression()
-    {
-        // Act
-        var result = Schedule.Every(1).Week()
-            .On(DayOfWeek.Monday)
-            .ToNCrontabExpression();
-
-        // Assert
-        Assert.That(result, Is.EqualTo("0 0 0 * * 1"));
-    }
-
-    [Test]
-    public void ToNCrontabExpression_Weekdays_ReturnsCorrectExpression()
-    {
-        // Act
-        var result = Schedule.Every(1).Day()
-            .OnWeekdays()
-            .ToNCrontabExpression();
-
-        // Assert
-        Assert.That(result, Is.EqualTo("0 0 0 * * 1-5"));
-    }
-
-    [Test]
-    public void ToNCrontabExpression_ComplexSchedule_ReturnsCorrectExpression()
-    {
-        // Act
-        var result = Schedule.Every(1).Day()
-            .At(new TimeOnly(9, 0))
-            .OnWeekdays()
-            .ToNCrontabExpression();
-
-        // Assert
-        Assert.That(result, Is.EqualTo("0 0 9 * * 1-5"));
-    }
-
-    // ========================================
-    // ScheduleBuilder.AddOrUpdateHangfireJob() Tests
-    // Tests the new extension methods that integrate with Hangfire
-    // We can't test actual Hangfire execution without a server,
-    // but we verify the methods exist and compile correctly
-    // ========================================
-
-    [Test]
-    public void AddOrUpdateHangfireJob_SyncAction_CompilesSuccessfully()
-    {
-        // This test verifies the extension method signature exists and compiles
-        // We can't execute it without Hangfire server, but compilation proves the API works
-
-        // Verify method exists by attempting to reference it (won't execute)
-        var schedule = Schedule.Every(30).Seconds();
-
-        // If this compiles, the extension method exists with correct signature
-        Assert.That(schedule, Is.Not.Null);
-        Assert.Pass("AddOrUpdateHangfireJob(Expression<Action>) extension method compiles successfully");
-    }
-
-    [Test]
-    public void AddOrUpdateHangfireJob_GenericSyncAction_CompilesSuccessfully()
-    {
-        // Verify generic overload exists
-        var schedule = Schedule.Every(1).Day().At(new TimeOnly(9, 0));
-
-        Assert.That(schedule, Is.Not.Null);
-        Assert.Pass("AddOrUpdateHangfireJob<T>(Expression<Action<T>>) extension method compiles successfully");
-    }
-
-    [Test]
-    public void AddOrUpdateHangfireJob_AsyncAction_CompilesSuccessfully()
-    {
-        // Verify async overload exists
-        var schedule = Schedule.Every(15).Minutes();
-
-        Assert.That(schedule, Is.Not.Null);
-        Assert.Pass("AddOrUpdateHangfireJob(Expression<Func<Task>>) extension method compiles successfully");
-    }
-
-    [Test]
-    public void AddOrUpdateHangfireJob_GenericAsyncAction_CompilesSuccessfully()
-    {
-        // Verify generic async overload exists
-        var schedule = Schedule.Every(1).Hour();
-
-        Assert.That(schedule, Is.Not.Null);
-        Assert.Pass("AddOrUpdateHangfireJob<T>(Expression<Func<T, Task>>) extension method compiles successfully");
-    }
-
-    // ========================================
-    // RecurringJob.AddOrUpdate() Extension Tests
-    // The extension methods exist and compile - actual execution requires Hangfire server
-    // The conversion logic is tested via ToNCrontabExpression() tests above
-    // ========================================
-
-    [Test]
-    public void RecurringJobExtensions_AllOverloads_ExistAndCompile()
-    {
-        // This test verifies all RecurringJob extension method signatures exist
-        // We can't execute them without Hangfire server, but compilation proves the API works
-        // The actual conversion logic (ConvertToCron) is tested via ToNCrontabExpression()
-
-        // Extension methods for:
-        // - Expression<Action>
-        // - Expression<Action<T>>
-        // - Expression<Func<Task>>
-        // - Expression<Func<T, Task>>
-
-        Assert.Pass("All RecurringJob.AddOrUpdate extension method overloads compile successfully");
-    }
+    public void AddOrUpdateHangfireJob_ZoneTheComputerDoesNotKnow_Throws() => Assert.That(
+        () => Schedule.Every(1).Day().InTimeZone(UnknownZone).AddOrUpdateHangfireJob("job", () => SampleJob.Run()),
+        Throws.InvalidOperationException.With.Message.StartsWith("This computer does not know the time zone"));
 }

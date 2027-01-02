@@ -38,7 +38,7 @@ internal static partial class DurationParser
         if (body.Length == 0)
         {
             return new ParseResult<Period>.Error(
-                $"Unable to parse duration from: '{duration}'. Expected a magnitude after the sign, e.g. '-2 hours'.");
+                $"Unable to parse duration from: '{duration}'. Expected a magnitude after the sign, e.g. '-2 hours'.", ParseErrorReason.NotUnderstood);
         }
 
         var match = DurationBodyPattern().Match(body);
@@ -46,7 +46,7 @@ internal static partial class DurationParser
         {
             return new ParseResult<Period>.Error(
                 $"Unable to parse duration from: '{duration}'. Expected a compound duration like " +
-                "'1 day 2 hours 30 minutes' or '1d 2h 30m'.");
+                "'1 day 2 hours 30 minutes' or '1d 2h 30m'.", ParseErrorReason.NotUnderstood);
         }
 
         var builder = new PeriodBuilder();
@@ -56,13 +56,13 @@ internal static partial class DurationParser
         {
             if (!long.TryParse(values[i].Value, out var value))
             {
-                return new ParseResult<Period>.Error($"Invalid duration value: {values[i].Value}");
+                return new ParseResult<Period>.Error($"Invalid duration value: {values[i].Value}", ParseErrorReason.NotSupportedByTarget);
             }
 
             var error = AddToBuilder(builder, units[i].Value, value);
             if (error is not null)
             {
-                return new ParseResult<Period>.Error(error);
+                return new ParseResult<Period>.Error(error, ParseErrorReason.NotSupportedByTarget);
             }
         }
 

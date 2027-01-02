@@ -59,7 +59,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Day of spring forward transition in Pacific timezone
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 9, 0)); // 1:00am PST (before gap)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -96,7 +96,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 9, 0)); // Before transition
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -130,7 +130,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Test Eastern timezone spring forward (March 9, 2025, 2am EST)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 6, 0)); // 1:00am EST (before gap)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -162,7 +162,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - UK spring forward (March 30, 2025, 1am GMT)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 30, 0, 0)); // Midnight GMT (before 1am gap)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -205,7 +205,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Day of fall back transition
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 8, 0)); // 1:00am PDT (before transition)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -235,7 +235,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 8, 0)); // 1:00am PDT
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -265,7 +265,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Eastern timezone fall back
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 5, 0)); // 1:00am EDT (before transition)
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -296,7 +296,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - UK fall back (Oct 26, 2025)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 10, 26, 0, 0)); // Before 1am BST transition
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -334,7 +334,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 10, 4, 15, 0)); // Before transition
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -365,7 +365,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 4, 5, 15, 0)); // Before transition
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -406,7 +406,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 6, 15, 12, 0)); // Noon UTC
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -441,7 +441,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 6, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -476,7 +476,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 6, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -516,7 +516,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Test in March (when most US springs forward)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 12, 0)); // DST transition day for most of US
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -546,7 +546,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 7, 15, 12, 0)); // Mid-summer
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -586,7 +586,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Winter (PST = UTC-8)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -624,7 +624,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, _pacific); // Server in Pacific
+        var builder = new SpecTranslator(fakeClock, _pacific); // Server in Pacific
 
         var spec = new ScheduleSpec
         {
@@ -653,7 +653,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -693,7 +693,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, _pacific); // Server in Pacific
+        var builder = new SpecTranslator(fakeClock, _pacific); // Server in Pacific
 
         var spec = new ScheduleSpec
         {
@@ -723,7 +723,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Winter date (both in standard time)
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, _eastern); // Server in Eastern
+        var builder = new SpecTranslator(fakeClock, _eastern); // Server in Eastern
 
         var spec = new ScheduleSpec
         {
@@ -755,7 +755,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 6, 15, 12, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -793,7 +793,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2024, 2, 29, 12, 0)); // Leap day
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -822,7 +822,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 2, 28, 12, 0)); // Non-leap year
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -859,7 +859,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2024, 12, 31, 23, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -888,7 +888,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 1, 1, 0, 0));
-        var builder = new UnixCronBuilder(fakeClock, DateTimeZone.Utc);
+        var builder = new SpecTranslator(fakeClock, DateTimeZone.Utc);
 
         var spec = new ScheduleSpec
         {
@@ -925,7 +925,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange - Server and source both Pacific
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 3, 9, 9, 0));
-        var builder = new UnixCronBuilder(fakeClock, _pacific); // Server in Pacific
+        var builder = new SpecTranslator(fakeClock, _pacific); // Server in Pacific
 
         var spec = new ScheduleSpec
         {
@@ -954,7 +954,7 @@ public class TimeZoneAndDstEdgeCaseTests
 
         // Arrange
         var fakeClock = new FakeClock(Instant.FromUtc(2025, 11, 2, 8, 0));
-        var builder = new UnixCronBuilder(fakeClock, _pacific);
+        var builder = new SpecTranslator(fakeClock, _pacific);
 
         var spec = new ScheduleSpec
         {

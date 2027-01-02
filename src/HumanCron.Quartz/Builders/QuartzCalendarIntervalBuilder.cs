@@ -1,64 +1,49 @@
+using HumanCron.Cron;
 using HumanCron.Models.Internal;
+using HumanCron.Utilities;
+using NodaTime;
 using Quartz;
 using System;
-using HumanCron.Quartz.Helpers;
 using NaturalIntervalUnit = HumanCron.Models.Internal.IntervalUnit;
 using QuartzIntervalUnit = Quartz.IntervalUnit;
 
 namespace HumanCron.Quartz;
 
 /// <summary>
-/// Builds Quartz CalendarIntervalScheduleBuilder from ScheduleSpec
-/// Used for patterns that cron cannot express: multi-week, monthly, yearly intervals
+/// Builds the calendar intervals for uneven seconds, minutes and hours, such as every 45 minutes. They count real time
+/// from the start of the trigger, also when the clocks change.
 /// </summary>
-internal sealed class QuartzCalendarIntervalBuilder
+internal static class QuartzCalendarIntervalBuilder
 {
-    public IScheduleBuilder Build(ScheduleSpec spec)
+    /// <summary>
+    /// What a calendar interval cannot do, or null when <see cref="Build"/> can build it. It has no days, hours or end.
+    /// </summary>
+    public static CompileRefusal? FindProblem(ScheduleSpec spec) =>
+        spec with { TimeOfDay = null } == new ScheduleSpec { Interval = spec.Interval, Unit = spec.Unit, TimeZone = spec.TimeZone }
+            ? null
+            : IntervalAdvice.RefuseCombination(
+                spec,
+                $"Quartz can run something {PhraseWriter.Interval(spec)}, but not together with " +
+                $"{(PhraseWriter.Limits(spec) is { } limits ? $"\"{limits}\"" : "chosen seconds")}.");
+
+    /// <summary>
+    /// The gap between two runs, which is always the interval itself
+    /// </summary>
+    public static TimeSpan Gap(ScheduleSpec spec) => spec.Interval * spec.Unit switch
     {
-        // Note: Day-of-week, day-of-month, and time-of-day constraints are handled
-        // by calculating an appropriate StartAt time via CalculateStartTime().
-        // CalendarIntervalSchedule will then repeat from that aligned start point.
-        //
-        // IMPORTANT: We do NOT set .InTimeZone() when day-of-week or day-of-month constraints
-        // are present because:
-        // 1. StartAt time is already calculated with timezone conversion
-        // 2. Setting both StartAt (UTC) and InTimeZone causes Quartz to incorrectly recalculate
-        //    the first fire time in the specified timezone, ignoring our StartAt
-
-        // Only day patterns (weekdays/weekends) cannot be supported with multi-interval schedules
-        if (spec.DayPattern.HasValue)
-        {
-            throw new NotSupportedException(
-                $"Day patterns (weekdays/weekends) are not supported with multi-{spec.Unit.ToString().ToLowerInvariant()} intervals. " +
-                $"Pattern '{spec.Interval}{GetUnitChar(spec.Unit)} on {spec.DayPattern.Value.ToString().ToLowerInvariant()}' cannot be expressed " +
-                $"because CalendarIntervalSchedule cannot skip specific days within an interval.\n" +
-                $"Workaround: Use daily intervals (1d on {spec.DayPattern.Value.ToString().ToLowerInvariant()}).");
-        }
-
-        var builder = CalendarIntervalScheduleBuilder.Create();
-
-        // Set the interval unit and value
-        builder = spec.Unit switch
-        {
-            NaturalIntervalUnit.Weeks => builder.WithInterval(spec.Interval, QuartzIntervalUnit.Week),
-            NaturalIntervalUnit.Months => builder.WithInterval(spec.Interval, QuartzIntervalUnit.Month),
-            NaturalIntervalUnit.Years => builder.WithInterval(spec.Interval, QuartzIntervalUnit.Year),
-            _ => throw new InvalidOperationException($"CalendarInterval does not support unit: {spec.Unit}")
-        };
-
-        // Set timezone for interval calculations
-        // This ensures "2am" stays "2am" across DST changes and future intervals
-        var timeZoneInfo = TimeZoneConverter.ToTimeZoneInfo(spec.TimeZone);
-        builder = builder.InTimeZone(timeZoneInfo);
-
-        return builder;
-    }
-
-    private static string GetUnitChar(NaturalIntervalUnit unit) => unit switch
-    {
-        NaturalIntervalUnit.Weeks => "w",
-        NaturalIntervalUnit.Months => "M",
-        NaturalIntervalUnit.Years => "y",
-        _ => "?"
+        NaturalIntervalUnit.Seconds => TimeSpan.FromSeconds(1),
+        NaturalIntervalUnit.Minutes => TimeSpan.FromMinutes(1),
+        NaturalIntervalUnit.Hours => TimeSpan.FromHours(1),
+        _ => throw new InvalidOperationException($"{spec.Unit} use a recurrence rule.")
     };
+
+    public static CalendarIntervalScheduleBuilder Build(ScheduleSpec spec, DateTimeZone zone) => CalendarIntervalScheduleBuilder.Create()
+        .WithInterval(spec.Interval, spec.Unit switch
+        {
+            NaturalIntervalUnit.Seconds => QuartzIntervalUnit.Second,
+            NaturalIntervalUnit.Minutes => QuartzIntervalUnit.Minute,
+            NaturalIntervalUnit.Hours => QuartzIntervalUnit.Hour,
+            _ => throw new InvalidOperationException($"{spec.Unit} use a recurrence rule.")
+        })
+        .InTimeZone(TimeZoneConverter.ToTimeZoneInfo(zone));
 }

@@ -35,52 +35,6 @@ internal abstract record MonthSpecifier
 }
 
 /// <summary>
-/// Day formatting strategy (discriminated union pattern)
-/// Determines how day constraints should be formatted in natural language
-/// Enforces precedence rules at compile time via exhaustive pattern matching
-/// </summary>
-internal abstract record DayFormatStrategy
-{
-    /// <summary>
-    /// Compact numeric notation with ranges: "on the 1-7,15-21,30"
-    /// Used when day list contains sequences of 3+ consecutive values
-    /// </summary>
-    public sealed record CompactList(IReadOnlyList<int> Days) : DayFormatStrategy;
-
-    /// <summary>
-    /// Ordinal notation for simple lists: "on the 1st and 15th" or "on the 1st, 15th, 30th"
-    /// Used when day list has no ranges (no 3+ consecutive sequences)
-    /// </summary>
-    public sealed record OrdinalList(IReadOnlyList<int> Days) : DayFormatStrategy;
-
-    /// <summary>
-    /// Combined month+day syntax: "on january 15th"
-    /// Used for yearly schedules with single month and single day
-    /// More natural than "on the 15th in january"
-    /// </summary>
-    public sealed record CombinedMonthDay(int Month, int Day) : DayFormatStrategy;
-
-    /// <summary>
-    /// Single ordinal day: "on the 15th"
-    /// Used when only DayOfMonth is specified (no list, no combined syntax)
-    /// </summary>
-    public sealed record SingleOrdinal(int Day) : DayFormatStrategy;
-
-    /// <summary>
-    /// Day range with ordinals: "between the 1st and 15th"
-    /// </summary>
-    public sealed record DayRange(int Start, int End) : DayFormatStrategy;
-
-    /// <summary>
-    /// No day constraint formatting needed
-    /// </summary>
-    public sealed record None : DayFormatStrategy;
-
-    // Prevent external inheritance - only the defined cases are valid
-    private DayFormatStrategy() { }
-}
-
-/// <summary>
 /// Represents a parsed schedule specification (format-agnostic)
 /// This is the intermediate representation between natural language and cron
 /// INTERNAL: Not exposed in public API - used internally for parsing/conversion
@@ -99,13 +53,13 @@ internal sealed record ScheduleSpec
 
     /// <summary>
     /// Specific day of week (Monday, Sunday, etc.) - null if not specified
-    /// Used with daily/weekly intervals: "1d on monday", "1w on weekdays"
+    /// Used with daily/weekly intervals: "every day on monday", "every week on weekdays"
     /// </summary>
     public DayOfWeek? DayOfWeek { get; init; }
 
     /// <summary>
     /// Day pattern (Weekdays, Weekends) - null if not specified
-    /// Used with daily intervals: "1d on weekdays"
+    /// Used with daily intervals: "every day on weekdays"
     /// </summary>
     public DayPattern? DayPattern { get; init; }
 
@@ -129,7 +83,7 @@ internal sealed record ScheduleSpec
 
     /// <summary>
     /// Day of month (1-31) - null if not specified
-    /// Used with monthly intervals: "1M on 15 at 2pm" = 15th of month
+    /// Used with monthly intervals: "every month on 15 at 2pm" = 15th of month
     /// Context-aware: "on" with months means day-of-month, with weeks means day-of-week
     /// </summary>
     public int? DayOfMonth { get; init; }
@@ -158,9 +112,10 @@ internal sealed record ScheduleSpec
     public bool IsLastDayOfWeek { get; init; }
 
     /// <summary>
-    /// Offset from last day (L-N in day field)
-    /// "3rd to last day" or "day before last" → LastDayOffset = 3 or 1
-    /// Generates: "L-3" or "L-1"
+    /// Days before the last day of the month (L-N in day field)
+    /// "3rd to last day" or "day before last" → LastDayOffset = 2 or 1
+    /// Generates: "L-2" or "L-1"
+    /// The last day itself ("1st to last day") is IsLastDay, never an offset of 0
     /// </summary>
     public int? LastDayOffset { get; init; }
 
@@ -180,38 +135,8 @@ internal sealed record ScheduleSpec
     /// </summary>
     public int? NthOccurrence { get; init; }
 
-    // Range and list support for second, minute, hour, and day fields
+    // Range and list support for minute, hour, and day fields
     // Used for cron expressions like "0-30 9-17 1-15 * *" (ranges) and "0,15,30,45 9,12,15 1,15,30 * *" (lists)
-
-    /// <summary>
-    /// Second value (0-59) - null if not specified
-    /// NCrontab: "30 * * * * *" → Second = 30 (at 30 seconds past each minute)
-    /// </summary>
-    public int? Second { get; init; }
-
-    /// <summary>
-    /// Second range start (0-59) - null if not specified
-    /// NCrontab: "0-30 * * * * *" → SecondStart = 0, SecondEnd = 30
-    /// </summary>
-    public int? SecondStart { get; init; }
-
-    /// <summary>
-    /// Second range end (0-59) - null if not specified
-    /// NCrontab: "0-30 * * * * *" → SecondStart = 0, SecondEnd = 30
-    /// </summary>
-    public int? SecondEnd { get; init; }
-
-    /// <summary>
-    /// Second range step (1-59) - null if not specified
-    /// NCrontab: "0-30/5 * * * * *" → SecondStart = 0, SecondEnd = 30, SecondStep = 5
-    /// </summary>
-    public int? SecondStep { get; init; }
-
-    /// <summary>
-    /// Second list (0-59) - null if not specified
-    /// NCrontab: "0,15,30,45 * * * * *" → SecondList = [0, 15, 30, 45]
-    /// </summary>
-    public IReadOnlyList<int>? SecondList { get; init; }
 
     /// <summary>
     /// Minute range start (0-59) - null if not specified
@@ -254,6 +179,15 @@ internal sealed record ScheduleSpec
     /// Cron: "0 9-17/2 * * *" → HourStart = 9, HourEnd = 17, HourStep = 2
     /// </summary>
     public int? HourStep { get; init; }
+
+    /// <summary>
+    /// True when the hour range was written as clock times and the schedule would otherwise also run later
+    /// in the last hour. Nothing may run after HourEnd:00.
+    /// "every 30 minutes between 9am and 5pm" → true, the last run is 5:00pm
+    /// "every 30 minutes between hours 9 and 17" → false, hour 17 includes 5:30pm
+    /// "every hour between 9am and 5pm" → false, nothing would run after 5:00pm anyway
+    /// </summary>
+    public bool EndsOnTheHour { get; init; }
 
     /// <summary>
     /// Hour list (0-23) - null if not specified
@@ -299,7 +233,7 @@ internal sealed record ScheduleSpec
     /// Defaults to Local (system timezone via DateTimeZoneProviders.Tzdb.GetSystemDefault())
     /// Note: Default is evaluated at instance creation time
     ///
-    /// CLI tools: "1d at 2pm" means 2pm local time
+    /// CLI tools: "every day at 2pm" means 2pm local time
     /// Cross-timezone apps: Pass explicit timezone via ScheduleParserOptions or set directly
     ///
     /// Use IANA timezone IDs (e.g., "America/New_York", "Europe/London")

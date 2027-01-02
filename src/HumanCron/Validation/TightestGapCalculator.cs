@@ -1,93 +1,100 @@
 using System;
 using System.Collections.Generic;
-using HumanCron.Models.Internal;
+using System.Linq;
+using HumanCron.Cron;
+using HumanCron.Cron.Days;
 
 namespace HumanCron.Validation;
 
 /// <summary>
-/// Computes the tightest possible gap between consecutive firings of a parsed schedule.
-/// INTERNAL: Used by NaturalLanguageParser to enforce ScheduleParserOptions.MinInterval.
-/// Pessimistic by design: when a shape's true tightest gap can't be pinned down exactly,
-/// this returns a value no larger than reality, since underestimating the gap is the safe
-/// error direction for a floor (it only over-rejects, never lets a too-fast schedule through).
+/// Computes the smallest gap between two runs of a schedule, for <see cref="MinIntervalFloor"/>. Never longer than the real
+/// gap, because a limit may refuse too much, but must not let a schedule through that runs too often.
 /// </summary>
 internal static class TightestGapCalculator
 {
-    internal static TimeSpan Calculate(ScheduleSpec spec)
+    /// <summary>The years to measure when a schedule does not name its only year</summary>
+    private const int FirstYear = 2000;
+    private const int LastYear = 2428;
+
+    /// <summary>
+    /// The smallest real gap between two runs of a compiled schedule, measured on the clock. Clock changes do
+    /// not count. TimeSpan.MaxValue when it runs at most once.
+    /// </summary>
+    internal static TimeSpan Calculate(CronSchedule schedule) => Calculate(schedule, RunDays(schedule));
+
+    /// <summary>
+    /// The smallest gap between two runs of a schedule that runs only on some of its dates, because it skips weeks or
+    /// months. TimeSpan.MaxValue when there is at most one run.
+    /// </summary>
+    /// <param name="schedule">The times of day</param>
+    /// <param name="dates">The dates it really runs on, in order</param>
+    internal static TimeSpan Calculate(CronSchedule schedule, IEnumerable<DateOnly> dates) =>
+        Calculate(schedule, dates.Select(date => date.DayNumber));
+
+    private static TimeSpan Calculate(CronSchedule schedule, IEnumerable<int> runDays)
     {
-        if (spec.MinuteList is { Count: > 0 } minuteList)
-        {
-            return MinuteListGap(minuteList);
-        }
+        var seconds = schedule.Seconds.Values(0, 59);
+        var minutes = schedule.Minutes.Values(0, 59);
+        var hours = schedule.Hours.Values(0, 23);
 
-        if (spec.MinuteStart.HasValue)
-        {
-            return TimeSpan.FromMinutes(spec.MinuteStep ?? 1);
-        }
+        // A run is followed by the next second, or by the first second of the next minute, and so on up to
+        // the first run of the next day.
+        var minuteSpan = TimeSpan.FromSeconds(seconds[^1] - seconds[0]);
+        var hourSpan = TimeSpan.FromMinutes(minutes[^1] - minutes[0]) + minuteSpan;
+        var daySpan = TimeSpan.FromHours(hours[^1] - hours[0]) + hourSpan;
 
-        if (spec.HourList is { Count: > 0 } hourList)
-        {
-            return HourListGap(hourList);
-        }
+        TimeSpan?[] gaps =
+        [
+            TimeSpan.FromSeconds(1) * SmallestDifference(seconds),
+            TimeSpan.FromMinutes(1) * SmallestDifference(minutes) - minuteSpan,
+            TimeSpan.FromHours(1) * SmallestDifference(hours) - hourSpan,
+            TimeSpan.FromDays(1) * SmallestDifference(runDays) - daySpan
+        ];
 
-        if (spec.HourStart.HasValue)
-        {
-            return TimeSpan.FromHours(spec.HourStep ?? 1);
-        }
-
-        if (IsAtMostDaily(spec))
-        {
-            return TimeSpan.FromHours(24);
-        }
-
-        return PlainIntervalGap(spec.Interval, spec.Unit);
+        return gaps.Min() ?? TimeSpan.MaxValue;
     }
 
-    // Day-of-week/day-of-month/weekday constraints can never fire twice on the same
-    // calendar day, so 24h is an exact lower bound here, not just a pessimistic guess.
-    private static bool IsAtMostDaily(ScheduleSpec spec) =>
-        spec.DayOfWeek.HasValue
-        || spec.DayPattern.HasValue
-        || spec.DayOfWeekList is { Count: > 0 }
-        || spec.DayOfWeekStart.HasValue
-        || spec.DayOfMonth.HasValue
-        || spec.IsLastDay
-        || spec.IsLastDayOfWeek
-        || spec.IsNearestWeekday
-        || spec.NthOccurrence.HasValue
-        || spec.DayList is { Count: > 0 }
-        || spec.DayStart.HasValue
-        || spec.LastDayOffset.HasValue;
-
-    private static TimeSpan PlainIntervalGap(int interval, IntervalUnit unit) => unit switch
+    /// <summary>
+    /// The numbers of the days it runs on. The calendar repeats after 400 years, and the years after that show
+    /// the gap from the last run to the first run of the next round.
+    /// </summary>
+    private static IEnumerable<int> RunDays(CronSchedule schedule)
     {
-        IntervalUnit.Seconds => TimeSpan.FromSeconds(interval),
-        IntervalUnit.Minutes => TimeSpan.FromMinutes(interval),
-        IntervalUnit.Hours => TimeSpan.FromHours(interval),
-        IntervalUnit.Days => TimeSpan.FromDays(interval),
-        IntervalUnit.Weeks => TimeSpan.FromDays(interval * 7),
-        // Months/years approximate to the shortest possible calendar length (28d/365d) -
-        // underestimating is the safe direction for a floor. Only matters above ~4 weeks.
-        IntervalUnit.Months => TimeSpan.FromDays(interval * 28),
-        IntervalUnit.Years => TimeSpan.FromDays(interval * 365),
-        _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "Unknown interval unit"),
-    };
-
-    private static TimeSpan MinuteListGap(IReadOnlyList<int> sortedMinutes) =>
-        TimeSpan.FromMinutes(sortedMinutes.Count == 1 ? 60 : CyclicMinGap(sortedMinutes, 60));
-
-    private static TimeSpan HourListGap(IReadOnlyList<int> sortedHours) =>
-        TimeSpan.FromHours(sortedHours.Count == 1 ? 24 : CyclicMinGap(sortedHours, 24));
-
-    // sortedValues must already be sorted ascending (ParseListNotation guarantees this).
-    private static int CyclicMinGap(IReadOnlyList<int> sortedValues, int cycleLength)
-    {
-        var minGap = cycleLength - sortedValues[^1] + sortedValues[0]; // wraparound baseline
-        for (var i = 1; i < sortedValues.Count; i++)
+        var firstYear = schedule.Year ?? FirstYear;
+        var lastYear = schedule.Year ?? LastYear;
+        var dates = schedule.FireDates(firstYear, lastYear);
+        if (schedule.Day is NearestWeekday nearest)
         {
-            minGap = Math.Min(minGap, sortedValues[i] - sortedValues[i - 1]);
+            // Quartz runs the weekday nearest the 31st on the last weekday of shorter months, Hangfire skips
+            // them. Counting those runs for every scheduler can only make the gap shorter.
+            dates = dates.Union((schedule with { Day = new LastWeekday() }).FireDates(firstYear, lastYear)
+                .Where(date => DateTime.DaysInMonth(date.Year, date.Month) < nearest.Day)).Order();
         }
 
-        return minGap;
+        return dates.Select(date => date.DayNumber);
+    }
+
+    /// <summary>
+    /// The smallest difference between neighbors in a sorted list, or null when there is only one value
+    /// </summary>
+    private static int? SmallestDifference(IEnumerable<int> sortedValues)
+    {
+        int? smallest = null;
+        int? previous = null;
+        foreach (var value in sortedValues)
+        {
+            if (value - previous is { } difference && !(difference >= smallest))
+            {
+                smallest = difference;
+                if (difference == 1)
+                {
+                    break;
+                }
+            }
+
+            previous = value;
+        }
+
+        return smallest;
     }
 }
